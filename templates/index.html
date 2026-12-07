@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trafford Tool — Production Rules Converter</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236d28d9'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='15' font-family='Arial' font-weight='700' fill='white'%3ET%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">TRAFFORD</div>
+    <nav class="nav">
+      <span>Agent Hub</span>
+      <span class="active">Rules Hub</span>
+    </nav>
+    <div class="top-actions">
+      <span class="icon-button">⚙</span>
+      <span class="avatar">TT</span>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <div>
+        <h1>Trafford Tool</h1>
+        <p>Transform Excel rule specifications into executable TRF rule exports</p>
+      </div>
+      <div class="hero-actions">
+        <button class="button secondary" id="sampleButton" type="button">Input Format</button>
+        <button class="button primary" id="downloadTopButton" type="button">Export TRF</button>
+      </div>
+    </section>
+
+    <section class="stats-grid" aria-label="Conversion summary">
+      <article class="stat-card purple">
+        <div class="stat-icon">▦</div>
+        <strong id="statRows">0</strong>
+        <span>Input Rows</span>
+      </article>
+      <article class="stat-card green">
+        <div class="stat-icon">✓</div>
+        <strong id="statActionable">0</strong>
+        <span>Actionable Clauses</span>
+      </article>
+      <article class="stat-card blue">
+        <div class="stat-icon">◈</div>
+        <strong id="statRules">0</strong>
+        <span>Generated Rules</span>
+      </article>
+      <article class="stat-card amber">
+        <div class="stat-icon">!</div>
+        <strong id="statWarnings">0</strong>
+        <span>Warnings</span>
+      </article>
+    </section>
+
+    <div class="layout">
+      <section class="panel upload-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Input File</h2>
+            <p>Upload RULE-input-template.xlsx or a file using the same columns</p>
+          </div>
+        </div>
+
+        <label class="dropzone" id="dropzone" for="fileInput">
+          <input id="fileInput" type="file" accept=".xlsx">
+          <span class="drop-icon">⇪</span>
+          <strong>Drop Excel file here</strong>
+          <small>or click to browse — .xlsx only</small>
+          <span class="file-name" id="fileName">No file selected</span>
+        </label>
+
+        <div class="button-row">
+          <button class="button secondary" id="previewButton" type="button">Preview Rules</button>
+          <button class="button primary" id="downloadButton" type="button">Generate & Download</button>
+        </div>
+        <div class="status" id="statusMessage">Ready</div>
+      </section>
+
+      <section class="panel config-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Export Configuration</h2>
+            <p>Generic defaults — edit them before export</p>
+          </div>
+        </div>
+        <form id="configForm" class="config-grid">
+          <label>Client name
+            <input name="client_name" value="Example Client">
+          </label>
+          <label>Client key
+            <input name="client_key" value="exampleclient">
+          </label>
+          <label>Site code
+            <input name="site_code" value="0001">
+          </label>
+          <label>Site display name
+            <input name="site_name" value="Example Site 0001">
+          </label>
+          <label>Rule name prefix
+            <input name="rule_prefix" value="TEST">
+          </label>
+          <label>Status
+            <select name="status">
+              <option value="approved" selected>Approved</option>
+              <option value="draft">Draft</option>
+            </select>
+          </label>
+          <label class="wide">Exported by
+            <input name="exported_by" value="user@example.com">
+          </label>
+        </form>
+      </section>
+    </div>
+
+    <section class="panel warnings-panel hidden" id="warningsPanel">
+      <div class="panel-heading">
+        <div>
+          <h2>Conversion Warnings</h2>
+          <p>Rows requiring review before or after import</p>
+        </div>
+      </div>
+      <ul id="warningsList" class="warnings-list"></ul>
+    </section>
+
+    <section class="panel results-panel">
+      <div class="panel-heading results-heading">
+        <div>
+          <h2>Generated Rules Preview</h2>
+          <p id="resultsSubtitle">Upload a file and run Preview Rules</p>
+        </div>
+        <div class="filter-pills">
+          <span>Mapping</span>
+          <span>Executable DMN</span>
+          <span>FIRST hit policy</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Type</th>
+              <th>Inputs</th>
+              <th>Outputs</th>
+              <th>Rows</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="rulesTable">
+            <tr class="empty-row"><td colspan="6">No preview generated yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel json-panel hidden" id="jsonPanel">
+      <div class="panel-heading">
+        <div>
+          <h2>First Rule JSON Preview</h2>
+          <p>Structural check of the generated executable DMN payload</p>
+        </div>
+      </div>
+      <pre id="jsonPreview"></pre>
+    </section>
+  </main>
+
+  <template id="inputFormatTemplate">
+    Expected Excel columns: SECTION, INPUT FIELD NAMES, OUTPUT FIELD NAMES, HUBX FIELD NAME, SAMPLE VALUES, RULE NOTES.
+  </template>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
