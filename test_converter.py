@@ -1,7 +1,9 @@
 import io
 import json
 import os
+import re
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
@@ -364,12 +366,34 @@ class BoundedSheetRowsTests(unittest.TestCase):
         class NoDimensionSheet:
             max_row = None
 
+            def reset_dimensions(self):
+                pass
+
             def iter_rows(self, min_row=1, values_only=True, **kwargs):
                 for _ in range(min_row, 5003):
                     yield ("value",)
 
         with self.assertRaisesRegex(ValueError, "at most 5000 rows"):
             list(bounded_sheet_rows(NoDimensionSheet(), "Color Tools", min_row=2))
+
+    def test_rows_past_understated_dimension_are_read(self):
+        rows = template_rows("COLOR-input-template.xlsx")
+        workbook = Workbook()
+        sheet = workbook.active
+        for row in rows:
+            sheet.append(row)
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        with zipfile.ZipFile(buffer) as source:
+            entries = {name: source.read(name) for name in source.namelist()}
+        sheet_xml = entries["xl/worksheets/sheet1.xml"].decode()
+        entries["xl/worksheets/sheet1.xml"] = re.sub(r'<dimension ref="[^"]+"', '<dimension ref="A1:E2"', sheet_xml).encode()
+        patched = io.BytesIO()
+        with zipfile.ZipFile(patched, "w") as target:
+            for name, data in entries.items():
+                target.writestr(name, data)
+        _, preview = convert_color_workbook(patched.getvalue(), {})
+        self.assertEqual(preview["inputRows"], 9)
 
 
 class SapTasksConverterReviewFixTests(unittest.TestCase):

@@ -106,6 +106,7 @@ def bounded_sheet_rows(ws, label: str, min_row: int = 1, **kwargs):
     message = "The " + label + " workbook can span at most " + str(MAX_UPLOAD_SHEET_ROWS) + " rows; remove unused rows below the data."
     if ws.max_row is not None and ws.max_row > MAX_UPLOAD_SHEET_ROWS:
         raise ValueError(message)
+    ws.reset_dimensions()
     for row_idx, row in enumerate(ws.iter_rows(min_row=min_row, values_only=True, **kwargs), min_row):
         if row_idx > MAX_UPLOAD_SHEET_ROWS:
             raise ValueError(message)
