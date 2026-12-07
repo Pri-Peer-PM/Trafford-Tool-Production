@@ -58,6 +58,8 @@ def states_for_condition(text: str) -> List[str]:
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     words = compact.split()
+    if any(word in {"not", "non", "no", "without", "except"} for word in words):
+        return []
     states = []
     if "empty" in words:
         states.append("null")
