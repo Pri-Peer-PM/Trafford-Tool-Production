@@ -5,3 +5,5 @@ __pycache__/
 *.log
 instance/
 .vercel/
+.env
+.env.local

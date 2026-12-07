@@ -7,6 +7,7 @@ create table if not exists public.export_configurations (
   rule_prefix text not null,
   status text not null,
   exported_by text not null,
+  environment text not null default 'development',
   created_at timestamptz not null default now()
 );
 
@@ -15,6 +16,9 @@ create index if not exists export_configurations_created_at_idx
 
 create index if not exists export_configurations_client_site_idx
   on public.export_configurations (client_key, site_code);
+
+create index if not exists export_configurations_environment_created_at_idx
+  on public.export_configurations (environment, created_at desc);
 
 alter table public.export_configurations enable row level security;
 

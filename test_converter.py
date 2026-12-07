@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -93,11 +94,24 @@ class ExportConfigApiTests(unittest.TestCase):
         }
 
     def test_save_configuration_success(self):
-        with patch("app.insert_export_configuration", return_value={"id": "test-id", **self.payload}):
-            response = self.client.post("/api/export-config", json=self.payload)
+        payload = dict(self.payload)
+        payload["environment"] = "production"
+        with patch.dict(os.environ, {"APP_ENV": "", "VERCEL_ENV": ""}), patch(
+            "app.insert_export_configuration", return_value={"id": "test-id", **self.payload}
+        ) as insert:
+            response = self.client.post("/api/export-config", json=payload)
         self.assertEqual(response.status_code, 201)
         self.assertTrue(response.get_json()["ok"])
         self.assertEqual(response.get_json()["record"]["client_key"], "exampleclient")
+        self.assertEqual(insert.call_args.args[0]["environment"], "development")
+
+    def test_save_configuration_tags_production_environment(self):
+        with patch.dict(os.environ, {"APP_ENV": "production"}), patch(
+            "app.insert_export_configuration", return_value={}
+        ) as insert:
+            response = self.client.post("/api/export-config", json=self.payload)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(insert.call_args.args[0]["environment"], "production")
 
     def test_save_configuration_rejects_missing_fields(self):
         payload = dict(self.payload)

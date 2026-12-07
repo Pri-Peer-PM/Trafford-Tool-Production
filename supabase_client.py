@@ -17,6 +17,7 @@ def supabase_settings():
     url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
     key = (
         os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        or os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip()
         or os.environ.get("SUPABASE_ANON_KEY", "").strip()
     )
     table = os.environ.get("SUPABASE_TABLE", "export_configurations").strip() or "export_configurations"

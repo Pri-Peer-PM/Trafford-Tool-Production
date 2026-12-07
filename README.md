@@ -61,16 +61,17 @@ The app exposes a Flask WSGI `app` in `app.py`, so Vercel can deploy it directly
 
 ## Supabase configuration saving
 
-The Export Configuration panel includes a Save Configuration button. Each click appends a new history row to Supabase; existing rows are not overwritten.
+The Export Configuration panel includes a Save Configuration button. Each click appends a new history row to Supabase; existing rows are not overwritten. Saves are tagged as `development`, `preview`, or `production` using `APP_ENV`/`VERCEL_ENV`, with local use defaulting to `development`.
 
 1. Open the Supabase SQL editor for your project.
-2. Run `supabase/migrations/001_create_export_configurations.sql`.
+2. Run the files in `supabase/migrations/` in numeric order.
 3. Configure these server-side environment variables:
    - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY` (recommended) or `SUPABASE_ANON_KEY`
+   - `SUPABASE_PUBLISHABLE_KEY` (recommended) or `SUPABASE_ANON_KEY`
    - `SUPABASE_TABLE` (optional; defaults to `export_configurations`)
+   - `APP_ENV` (optional locally; defaults to `development`)
 
-Keep the service-role key server-side only. It must never be placed in browser JavaScript or committed to either repository.
+For local use, copy `.env.example` to `.env` and fill in the Supabase values. `.env` is gitignored. Keep any service-role key server-side only; it must never be placed in browser JavaScript or committed to either repository.
 
 ## Output
 

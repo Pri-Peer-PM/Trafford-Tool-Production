@@ -26,6 +26,25 @@ def request_options():
     return {key: request.form.get(key, "") for key in keys}
 
 
+def load_local_env():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
+load_local_env()
+
+
 CONFIG_FIELDS = [
     "client_name",
     "client_key",
@@ -51,6 +70,11 @@ def validated_export_config(data):
     return payload
 
 
+def deployment_environment():
+    value = (os.environ.get("APP_ENV") or os.environ.get("VERCEL_ENV") or "development").strip().lower()
+    return value if value in {"development", "preview", "production"} else "development"
+
+
 @app.get("/")
 def index():
     return render_template("index.html")
@@ -61,6 +85,7 @@ def save_export_config():
     data = request.get_json(silent=True) or request.form.to_dict()
     try:
         payload = validated_export_config(data)
+        payload["environment"] = deployment_environment()
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
