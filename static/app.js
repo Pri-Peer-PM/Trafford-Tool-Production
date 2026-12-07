@@ -29,6 +29,14 @@ const EXPORT_CONFIG_FIELDS = [
 ];
 const EXPORT_CONFIG_SAVED_KEY = 'traffordTool.exportConfig.saved';
 const EXPORT_CONFIG_DRAFT_KEY = 'traffordTool.exportConfig.draft';
+const AUTH_SESSION_KEY = 'traffordTool.supabaseAuthSession';
+const configAuthEmail = document.getElementById('configAuthEmail');
+const configAuthPassword = document.getElementById('configAuthPassword');
+const configSignInButton = document.getElementById('configSignInButton');
+const configSignUpButton = document.getElementById('configSignUpButton');
+const configSignOutButton = document.getElementById('configSignOutButton');
+const configAuthStatus = document.getElementById('configAuthStatus');
+let cachedSupabaseConfig = null;
 
 function setStatus(text, type = '') {
   statusMessage.textContent = text;
@@ -242,6 +250,204 @@ async function importConfiguration(file) {
   }
 }
 
+
+function setAuthStatus(text, type = '') {
+  configAuthStatus.textContent = text;
+  configAuthStatus.className = 'auth-status ' + type;
+}
+
+function readAuthSession() {
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function writeAuthSession(data) {
+  if (!data || !data.access_token) return null;
+  const expiresAt = data.expires_at || Math.floor(Date.now() / 1000) + (data.expires_in || 3600);
+  const session = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token || '',
+    expires_at: expiresAt,
+    email: data.user && data.user.email ? data.user.email : ''
+  };
+  try {
+    localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+  } catch (error) {
+  }
+  return session;
+}
+
+function clearAuthSession() {
+  try {
+    localStorage.removeItem(AUTH_SESSION_KEY);
+  } catch (error) {
+  }
+}
+
+function updateAuthUi() {
+  const signedIn = Boolean(readAuthSession() && readAuthSession().access_token);
+  configAuthEmail.hidden = signedIn;
+  configAuthPassword.hidden = signedIn;
+  configSignInButton.hidden = signedIn;
+  configSignUpButton.hidden = signedIn;
+  configSignOutButton.hidden = !signedIn;
+}
+
+async function browserSupabaseConfig() {
+  if (cachedSupabaseConfig) return cachedSupabaseConfig;
+  const response = await fetch('/api/supabase-browser-config');
+  const payload = await response.json();
+  if (!response.ok || !payload.configured) throw new Error('Supabase authentication is not configured on the server.');
+  cachedSupabaseConfig = payload;
+  return payload;
+}
+
+async function supabaseAuthRequest(path, payload, accessToken) {
+  const config = await browserSupabaseConfig();
+  const headers = {
+    apikey: config.publishableKey,
+    'Content-Type': 'application/json'
+  };
+  if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
+  const response = await fetch(config.url + '/auth/v1' + path, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload || {})
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(result.error_description || result.msg || result.message || 'Supabase authentication failed');
+  }
+  return result;
+}
+
+async function validAccessToken() {
+  const session = readAuthSession();
+  if (!session || !session.access_token) return null;
+  const now = Math.floor(Date.now() / 1000);
+  if (session.expires_at && session.expires_at > now + 30) return session.access_token;
+  if (!session.refresh_token) {
+    clearAuthSession();
+    updateAuthUi();
+    return null;
+  }
+  try {
+    const refreshed = await supabaseAuthRequest('/token?grant_type=refresh_token', {
+      refresh_token: session.refresh_token
+    });
+    const stored = writeAuthSession(refreshed);
+    return stored ? stored.access_token : null;
+  } catch (error) {
+    clearAuthSession();
+    updateAuthUi();
+    return null;
+  }
+}
+
+function authCredentials() {
+  const email = configAuthEmail.value.trim();
+  const password = configAuthPassword.value;
+  if (!email || !password) {
+    setAuthStatus('Enter your Supabase email and password.', 'error');
+    return null;
+  }
+  return { email, password };
+}
+
+async function restoreLatestConfiguration() {
+  const token = await validAccessToken();
+  if (!token) {
+    setAuthStatus('Sign in to save and restore across devices.');
+    return false;
+  }
+  try {
+    const response = await fetch('/api/export-config/latest', {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Configuration restore failed');
+    if (result.record) {
+      applyStoredConfig(result.record);
+      writeStoredConfig(EXPORT_CONFIG_SAVED_KEY, result.record);
+      removeStoredConfig(EXPORT_CONFIG_DRAFT_KEY);
+      setSaveStatus('Restored from Supabase.', 'success');
+      setAuthStatus('Signed in. Latest configuration restored.', 'success');
+    } else {
+      setAuthStatus('Signed in. No saved configuration exists for this environment yet.', 'success');
+    }
+    return true;
+  } catch (error) {
+    setAuthStatus(error.message, 'error');
+    return false;
+  }
+}
+
+async function signInConfiguration() {
+  const credentials = authCredentials();
+  if (!credentials) return;
+  configSignInButton.disabled = true;
+  setAuthStatus('Signing in…');
+  try {
+    const result = await supabaseAuthRequest('/token?grant_type=password', credentials);
+    if (!writeAuthSession(result)) throw new Error('Supabase did not return a session.');
+    configAuthPassword.value = '';
+    updateAuthUi();
+    await restoreLatestConfiguration();
+  } catch (error) {
+    setAuthStatus(error.message, 'error');
+  } finally {
+    configSignInButton.disabled = false;
+  }
+}
+
+async function signUpConfiguration() {
+  const credentials = authCredentials();
+  if (!credentials) return;
+  configSignUpButton.disabled = true;
+  setAuthStatus('Creating Supabase user…');
+  try {
+    const result = await supabaseAuthRequest('/signup', credentials);
+    if (writeAuthSession(result)) {
+      configAuthPassword.value = '';
+      updateAuthUi();
+      await restoreLatestConfiguration();
+    } else {
+      setAuthStatus('User created. Confirm the email if required, then sign in.', 'success');
+    }
+  } catch (error) {
+    setAuthStatus(error.message, 'error');
+  } finally {
+    configSignUpButton.disabled = false;
+  }
+}
+
+async function signOutConfiguration() {
+  const token = await validAccessToken();
+  if (token) {
+    try {
+      await supabaseAuthRequest('/logout', {}, token);
+    } catch (error) {
+    }
+  }
+  clearAuthSession();
+  updateAuthUi();
+  setAuthStatus('Signed out. Browser-restored values remain on this device.', 'success');
+}
+
+async function initializeConfigurationAuth() {
+  updateAuthUi();
+  if (!readAuthSession()) {
+    setAuthStatus('Sign in to save and restore across devices.');
+    return;
+  }
+  setAuthStatus('Restoring configuration…');
+  await restoreLatestConfiguration();
+}
+
 async function saveConfiguration() {
   const payload = exportConfigPayload();
   const missing = Object.entries(payload).find(([, value]) => !String(value).trim());
@@ -249,12 +455,18 @@ async function saveConfiguration() {
     setSaveStatus('All configuration fields are required.', 'error');
     return;
   }
+  const token = await validAccessToken();
+  if (!token) {
+    setSaveStatus('Sign in before saving the configuration.', 'error');
+    setAuthStatus('Sign in before saving the configuration.', 'error');
+    return;
+  }
   saveConfigButton.disabled = true;
   setSaveStatus('Saving…');
   try {
     const response = await fetch('/api/export-config', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: JSON.stringify(payload)
     });
     const result = await response.json().catch(() => ({}));
@@ -331,7 +543,11 @@ function escapeHtml(value) {
 }
 
 restoreStoredConfiguration();
+initializeConfigurationAuth();
 
+configSignInButton.addEventListener('click', signInConfiguration);
+configSignUpButton.addEventListener('click', signUpConfiguration);
+configSignOutButton.addEventListener('click', signOutConfiguration);
 importConfigButton.addEventListener('click', () => configImportInput.click());
 configImportInput.addEventListener('change', async event => {
   const file = event.target.files && event.target.files[0];

@@ -92,6 +92,7 @@ class ExportConfigApiTests(unittest.TestCase):
             "status": "approved",
             "exported_by": "user@example.com",
         }
+        self.auth_headers = {"Authorization": "Bearer test-user-token"}
 
     def test_save_configuration_success(self):
         payload = dict(self.payload)
@@ -99,7 +100,7 @@ class ExportConfigApiTests(unittest.TestCase):
         with patch.dict(os.environ, {"APP_ENV": "", "VERCEL_ENV": ""}), patch(
             "app.insert_export_configuration", return_value={"id": "test-id", **self.payload}
         ) as insert:
-            response = self.client.post("/api/export-config", json=payload)
+            response = self.client.post("/api/export-config", json=payload, headers=self.auth_headers)
         self.assertEqual(response.status_code, 201)
         self.assertTrue(response.get_json()["ok"])
         self.assertEqual(response.get_json()["record"]["client_key"], "exampleclient")
@@ -109,7 +110,7 @@ class ExportConfigApiTests(unittest.TestCase):
         with patch.dict(os.environ, {"APP_ENV": "production"}), patch(
             "app.insert_export_configuration", return_value={}
         ) as insert:
-            response = self.client.post("/api/export-config", json=self.payload)
+            response = self.client.post("/api/export-config", json=self.payload, headers=self.auth_headers)
         self.assertEqual(response.status_code, 201)
         self.assertEqual(insert.call_args.args[0]["environment"], "production")
 
@@ -117,16 +118,36 @@ class ExportConfigApiTests(unittest.TestCase):
         payload = dict(self.payload)
         payload["exported_by"] = ""
         with patch("app.insert_export_configuration") as insert:
-            response = self.client.post("/api/export-config", json=payload)
+            response = self.client.post("/api/export-config", json=payload, headers=self.auth_headers)
         self.assertEqual(response.status_code, 400)
         insert.assert_not_called()
 
     def test_save_configuration_reports_missing_supabase_configuration(self):
         with patch("app.insert_export_configuration", side_effect=SupabaseNotConfigured("Supabase is not configured on the server")):
-            response = self.client.post("/api/export-config", json=self.payload)
+            response = self.client.post("/api/export-config", json=self.payload, headers=self.auth_headers)
         self.assertEqual(response.status_code, 503)
         self.assertIn("not configured", response.get_json()["error"])
 
+
+
+    def test_save_configuration_requires_authentication(self):
+        with patch("app.insert_export_configuration") as insert:
+            response = self.client.post("/api/export-config", json=self.payload)
+        self.assertEqual(response.status_code, 401)
+        insert.assert_not_called()
+
+    def test_latest_configuration_requires_authentication(self):
+        response = self.client.get("/api/export-config/latest")
+        self.assertEqual(response.status_code, 401)
+
+    def test_latest_configuration_returns_record(self):
+        record = dict(self.payload)
+        record["environment"] = "development"
+        with patch("app.fetch_latest_export_configuration", return_value=record) as fetch:
+            response = self.client.get("/api/export-config/latest", headers=self.auth_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["record"]["client_key"], "exampleclient")
+        self.assertEqual(fetch.call_args.args[1], "test-user-token")
 
     def test_import_configuration_ui_is_present(self):
         with open("templates/index.html", encoding="utf-8") as handle:
@@ -141,6 +162,9 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertIn("entriesFromConfigObject", javascript)
         self.assertIn("EXPORT_CONFIG_SAVED_KEY", javascript)
         self.assertIn("restoreStoredConfiguration", javascript)
+        self.assertIn("validAccessToken", javascript)
+        self.assertIn("supabaseAuthRequest", javascript)
+        self.assertIn('id="configSignInButton"', html)
 
 
 if __name__ == "__main__":

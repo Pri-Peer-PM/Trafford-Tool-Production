@@ -86,6 +86,14 @@
             <p>Generic defaults — edit them before export</p>
           </div>
         </div>
+        <div class="auth-row">
+          <input id="configAuthEmail" type="email" autocomplete="email" placeholder="Email">
+          <input id="configAuthPassword" type="password" autocomplete="current-password" placeholder="Password">
+          <button class="button secondary" id="configSignInButton" type="button">Sign In</button>
+          <button class="button secondary" id="configSignUpButton" type="button">Sign Up</button>
+          <button class="button secondary" id="configSignOutButton" type="button" hidden>Sign Out</button>
+          <span class="auth-status" id="configAuthStatus">Sign in to save and restore across devices</span>
+        </div>
         <div class="import-row">
           <button class="button secondary" id="importConfigButton" type="button">Import Configuration</button>
           <input id="configImportInput" type="file" accept=".trf,.json,application/json" hidden>

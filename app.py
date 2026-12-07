@@ -6,7 +6,14 @@ from datetime import datetime
 from flask import Flask, jsonify, render_template, request, send_file
 
 from converter import convert_workbook
-from supabase_client import SupabaseInsertError, SupabaseNotConfigured, insert_export_configuration
+from supabase_client import (
+    SupabaseAccessDenied,
+    SupabaseInsertError,
+    SupabaseNotConfigured,
+    SupabaseReadError,
+    fetch_latest_export_configuration,
+    insert_export_configuration,
+)
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024
@@ -80,8 +87,33 @@ def index():
     return render_template("index.html")
 
 
+def bearer_token():
+    value = request.headers.get("Authorization", "").strip()
+    if not value.startswith("Bearer "):
+        return None
+    token = value[7:].strip()
+    return token or None
+
+
+def unauthorized():
+    return jsonify({"error": "Sign in with an approved Supabase user before saving or restoring configurations."}), 401
+
+
+@app.get("/api/supabase-browser-config")
+def supabase_browser_config():
+    key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip() or os.environ.get("SUPABASE_ANON_KEY", "").strip()
+    return jsonify({
+        "url": os.environ.get("SUPABASE_URL", "").strip().rstrip("/"),
+        "publishableKey": key,
+        "configured": bool(key and os.environ.get("SUPABASE_URL", "").strip()),
+    })
+
+
 @app.post("/api/export-config")
 def save_export_config():
+    access_token = bearer_token()
+    if not access_token:
+        return unauthorized()
     data = request.get_json(silent=True) or request.form.to_dict()
     try:
         payload = validated_export_config(data)
@@ -90,13 +122,33 @@ def save_export_config():
         return jsonify({"error": str(exc)}), 400
 
     try:
-        record = insert_export_configuration(payload)
+        record = insert_export_configuration(payload, access_token)
+    except SupabaseAccessDenied as exc:
+        return jsonify({"error": "This Supabase user is not approved to save export configurations."}), 403
     except SupabaseNotConfigured as exc:
         return jsonify({"error": str(exc)}), 503
     except SupabaseInsertError as exc:
         app.logger.error("Supabase export configuration save failed: %s", exc)
         return jsonify({"error": "Unable to save the export configuration."}), 502
     return jsonify({"ok": True, "record": record}), 201
+
+
+@app.get("/api/export-config/latest")
+def latest_export_config():
+    access_token = bearer_token()
+    if not access_token:
+        return unauthorized()
+    environment = deployment_environment()
+    try:
+        record = fetch_latest_export_configuration(environment, access_token)
+    except SupabaseAccessDenied:
+        return jsonify({"error": "This Supabase user is not approved to restore export configurations."}), 403
+    except SupabaseNotConfigured as exc:
+        return jsonify({"error": str(exc)}), 503
+    except SupabaseReadError as exc:
+        app.logger.error("Supabase export configuration restore failed: %s", exc)
+        return jsonify({"error": "Unable to restore the export configuration."}), 502
+    return jsonify({"record": record})
 
 
 @app.get("/sample-input")

@@ -105,6 +105,21 @@ p { margin: 0; color: var(--muted); }
 .status.error { color: var(--red-600); }
 
 
+
+.auth-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.auth-row input { max-width: 210px; }
+.auth-status { color: var(--muted); font-size: 13px; flex-basis: 100%; }
+.auth-status.success { color: var(--green-600); font-weight: 700; }
+.auth-status.error { color: var(--red-600); font-weight: 700; }
+
 .import-row {
   display: flex;
   align-items: center;
