@@ -369,6 +369,11 @@ class SapTasksConverterEdgeCaseTests(unittest.TestCase):
         self.assertNotIn("-", conditions[:-1])
         self.assertEqual(conditions[0], "FEEL:? = null")
 
+    def test_negated_states_are_not_expanded(self):
+        rows = [self.rows[0], ["exists and is not empty"] + self.rows[2][1:], self.rows[3]]
+        conditions = [row["conditions"]["in_site_id"] for row in self.decision_rows(rows)]
+        self.assertEqual(conditions, ['FEEL:? != null and not(matches(?, "^\\\\s*$"))', "-"])
+
     def test_value_in_unlabeled_column_is_rejected(self):
         self.rows[2].append("Unlabeled Task")
         with self.assertRaisesRegex(ValueError, "column 15, which has no OUTPUT header"):

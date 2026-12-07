@@ -23,6 +23,7 @@ from converter import (
 
 MAX_SAP_INPUT_ROWS = 1000
 MAX_SAP_COLUMNS = 100
+NEGATION_WORDS = {"not", "non", "t"}
 
 
 @dataclass
@@ -62,14 +63,15 @@ def states_for_condition(text: str) -> List[str]:
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     words = compact.split()
+    present = {word for idx, word in enumerate(words) if idx == 0 or words[idx - 1] not in NEGATION_WORDS}
     states = []
-    if "empty" in words:
+    if "empty" in present:
         states.append("null")
-    if "blank" in words:
+    if "blank" in present:
         states.append("blank")
-    if "whitespace" in words:
+    if "whitespace" in present:
         states.append("whitespace")
-    if "exists" in words:
+    if "exists" in present:
         states.append("exists")
     return states
 
