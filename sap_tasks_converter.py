@@ -62,16 +62,18 @@ def states_for_condition(text: str) -> List[str]:
     keywords = {"empty": "null", "blank": "blank", "whitespace": "whitespace", "exists": "exists"}
     negations = {"not", "non", "no", "without", "except"}
     states = []
-    for idx, word in enumerate(words):
+    negated = False
+    for word in words:
+        if word in negations:
+            negated = True
+            continue
         state = keywords.get(word)
-        if not state or state in states:
+        if not state:
             continue
-        previous = idx - 1
-        while previous >= 0 and words[previous] in {"is", "are", "be"}:
-            previous -= 1
-        if previous >= 0 and words[previous] in negations:
-            continue
-        states.append(state)
+        if negated:
+            return []
+        if state not in states:
+            states.append(state)
     order = list(keywords.values())
     return sorted(states, key=order.index)
 
