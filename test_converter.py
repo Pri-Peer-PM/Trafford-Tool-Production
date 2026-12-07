@@ -6,7 +6,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
 
 from app import app
 from color_converter import convert_color_workbook
