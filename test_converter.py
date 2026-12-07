@@ -384,15 +384,23 @@ class SapTasksConverterTests(unittest.TestCase):
         self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
         self.assertEqual(rows[2]["conditions"]["in_site_id"], "-")
 
-    def test_negated_states_are_not_matched(self):
+    def test_negated_states_are_flagged(self):
         def edit(ws):
             ws.cell(2, 1).value = "empty, blank or whitespace (no value)"
             ws.cell(3, 1).value = "exists and is not blank"
 
         _, preview = convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
         self.assertEqual(preview["rows"][0]["states"], ["null", "blank", "whitespace"])
-        self.assertEqual(preview["rows"][1]["states"], ["exists"])
-        self.assertEqual(preview["warningCount"], 0)
+        self.assertEqual(preview["rows"][1]["states"], [])
+        self.assertEqual(preview["skippedRows"], 1)
+        self.assertEqual(preview["warningCount"], 1)
+
+    def test_negated_alternatives_are_flagged(self):
+        from sap_tasks_converter import states_for_condition
+
+        self.assertEqual(states_for_condition("exists and is not (blank or whitespace)"), [])
+        self.assertEqual(states_for_condition("whitespace and not blank"), [])
+        self.assertEqual(states_for_condition("empty or blank (no value)"), ["null", "blank"])
 
     def test_values_without_output_header_are_rejected(self):
         def edit(ws):
