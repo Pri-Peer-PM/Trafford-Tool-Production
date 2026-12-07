@@ -58,7 +58,8 @@ def states_for_condition(text: str) -> List[str]:
     compact = re.sub(r"[^a-z]+", " ", value)
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
-    words = compact.split()
+    tokens = compact.split()
+    words = [word for idx, word in enumerate(tokens) if idx == 0 or tokens[idx - 1] not in {"not", "non"}]
     has_empty = "empty" in words
     has_blank = "blank" in words
     has_whitespace = "whitespace" in words

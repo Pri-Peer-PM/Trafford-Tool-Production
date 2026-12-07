@@ -530,6 +530,11 @@ class SapTasksReviewFixTests(unittest.TestCase):
         self.assertEqual(conditions[2], "-")
         self.assertEqual(rows[0]["results"]["out_sap_task_1"], 'FEEL:"Prep"')
 
+    def test_negated_state_is_not_emitted(self):
+        rows = self.sap_rows([["EXISTS (not empty)", "Prep", "10001"], ["any other value", "Review", "10002"]])
+        conditions = [row["conditions"]["in_site_id"] for row in rows]
+        self.assertEqual(conditions, ['FEEL:? != null and not(matches(?, "^\\\\s*$"))', "-"])
+
     def test_catchall_is_emitted_last(self):
         rows = self.sap_rows([["any other value (PROCESS LAST)", "Review", "10002"], ["EXISTS", "Prep", "10001"]])
         self.assertEqual(rows[0]["results"]["out_sap_task_1"], 'FEEL:"Prep"')
