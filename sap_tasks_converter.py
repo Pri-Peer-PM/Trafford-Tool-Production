@@ -78,7 +78,9 @@ def states_for_condition(text: str) -> List[str]:
 def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[SapTaskInputRow], List[dict], List[str]]:
     wb = load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
     try:
-        return parse_sap_tasks_sheet(wb[wb.sheetnames[0]])
+        ws = wb[wb.sheetnames[0]]
+        ws.reset_dimensions()
+        return parse_sap_tasks_sheet(ws)
     finally:
         wb.close()
 

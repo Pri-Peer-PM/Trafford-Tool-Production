@@ -34,6 +34,21 @@ def last_color_rule_rows(trf):
     return trf["rules"][-1]["actions"][0]["config"]["decisionTable"]["rows"]
 
 
+def with_declared_dimension(data, ref):
+    import re
+    import zipfile
+
+    source = zipfile.ZipFile(io.BytesIO(data))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as target:
+        for item in source.infolist():
+            content = source.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                content = re.sub(rb'<dimension ref="[^"]*"', b'<dimension ref="' + ref.encode() + b'"', content)
+            target.writestr(item, content)
+    return buffer.getvalue()
+
+
 class ColorConverterReviewFixTests(unittest.TestCase):
     def setUp(self):
         self.rows = template_rows("COLOR-input-template.xlsx")
@@ -98,6 +113,11 @@ class ColorConverterReviewFixTests(unittest.TestCase):
         row = last_color_rule_rows(trf)[5]
         self.assertIn('"^P.*2X$"', row["conditions"]["in_color01"])
         self.assertIn('"\\\\s*2X$", "") + " 2X"', row["results"]["out_color_name1"])
+
+    def test_understated_dimension_still_reads_all_rows(self):
+        data = with_declared_dimension(workbook_bytes(self.rows), "A1:E3")
+        _, preview = convert_color_workbook(data, {}, color_count=1)
+        self.assertEqual(preview["inputRows"], 9)
 
     def test_sparse_worksheet_rows_are_bounded(self):
         from color_converter import MAX_WORKBOOK_ROWS
@@ -167,6 +187,12 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
         buffer = io.BytesIO()
         wb.save(buffer)
         trf, preview = convert_sap_tasks_workbook(buffer.getvalue(), {})
+        self.assertEqual(preview["inputRows"], 3)
+        self.assertEqual(len(trf["rules"][0]["actions"][0]["config"]["decisionTable"]["outputs"]), 14)
+
+    def test_understated_dimension_still_reads_all_rows(self):
+        data = with_declared_dimension(workbook_bytes(self.rows), "A1:B2")
+        trf, preview = convert_sap_tasks_workbook(data, {})
         self.assertEqual(preview["inputRows"], 3)
         self.assertEqual(len(trf["rules"][0]["actions"][0]["config"]["decisionTable"]["outputs"]), 14)
 

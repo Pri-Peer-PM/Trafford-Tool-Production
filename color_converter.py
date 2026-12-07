@@ -125,7 +125,9 @@ def parse_condition(clause: ColorClause, text: str) -> None:
 def parse_color_workbook(file_bytes: bytes) -> Tuple[List[ColorClause], List[dict], List[str]]:
     wb = load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
     try:
-        return parse_color_sheet(wb[wb.sheetnames[0]])
+        ws = wb[wb.sheetnames[0]]
+        ws.reset_dimensions()
+        return parse_color_sheet(ws)
     finally:
         wb.close()
 
