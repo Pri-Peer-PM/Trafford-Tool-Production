@@ -2,6 +2,7 @@ import io
 import json
 import os
 import re
+import time
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -255,8 +256,10 @@ class ColorConverterTests(unittest.TestCase):
             ws.cell(1000000, 4).value = "RED"
             ws.cell(1000000, 5).value = "PROCESS"
 
+        started = time.monotonic()
         _, preview = convert_color_workbook(edited_template("COLOR-input-template.xlsx", edit), {})
         self.assertEqual(preview["inputRows"], 10)
+        self.assertLess(time.monotonic() - started, 2)
 
         wb = Workbook()
         ws = wb.active
@@ -381,14 +384,15 @@ class SapTasksConverterTests(unittest.TestCase):
         self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
         self.assertEqual(rows[2]["conditions"]["in_site_id"], "-")
 
-    def test_negated_condition_is_flagged_not_matched(self):
+    def test_negated_states_are_not_matched(self):
         def edit(ws):
+            ws.cell(2, 1).value = "empty, blank or whitespace (no value)"
             ws.cell(3, 1).value = "exists and is not blank"
 
         _, preview = convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
-        self.assertEqual(preview["rows"][1]["states"], [])
-        self.assertEqual(preview["skippedRows"], 1)
-        self.assertEqual(preview["warningCount"], 1)
+        self.assertEqual(preview["rows"][0]["states"], ["null", "blank", "whitespace"])
+        self.assertEqual(preview["rows"][1]["states"], ["exists"])
+        self.assertEqual(preview["warningCount"], 0)
 
     def test_values_without_output_header_are_rejected(self):
         def edit(ws):
@@ -396,6 +400,13 @@ class SapTasksConverterTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
+
+    def test_whitespace_beyond_output_headers_is_ignored(self):
+        def edit(ws):
+            ws.cell(2, 15).value = "   "
+
+        _, preview = convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
+        self.assertEqual(preview["actionableClauses"], 5)
 
     def test_sap_catchall_row_is_emitted_last(self):
         def edit(ws):
