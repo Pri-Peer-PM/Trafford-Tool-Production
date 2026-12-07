@@ -4,8 +4,10 @@ import os
 import unittest
 from unittest.mock import patch
 
+from openpyxl import Workbook, load_workbook
+
 from app import app
-from color_converter import convert_color_workbook
+from color_converter import convert_color_workbook, parse_color_workbook
 from converter import convert_workbook
 from sap_tasks_converter import convert_sap_tasks_workbook
 from supabase_client import SupabaseNotConfigured
@@ -263,6 +265,128 @@ class SapTasksConverterTests(unittest.TestCase):
             javascript = handle.read()
         self.assertIn("/api/sap-tasks/preview", javascript)
         self.assertIn("/api/sap-tasks/generate", javascript)
+
+
+def template_rows(path):
+    ws = load_workbook(path).active
+    return [list(row) for row in ws.iter_rows(values_only=True)]
+
+
+def workbook_bytes(rows):
+    wb = Workbook()
+    ws = wb.active
+    for row in rows:
+        ws.append(row)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def color_rows_for(trf, slot=1):
+    rule = [rule for rule in trf["rules"] if rule["actions"][0]["config"]["ruleTable"]["inputFields"][0] == "Color" + str(slot).zfill(2)][0]
+    return rule["actions"][0]["config"]["decisionTable"]["rows"]
+
+
+class ColorConverterEdgeCaseTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = template_rows("COLOR-input-template.xlsx")
+
+    def test_condition_without_operand_is_skipped(self):
+        self.rows[1][0] = "contains"
+        trf, preview = convert_color_workbook(workbook_bytes(self.rows), {})
+        self.assertEqual(preview["actionableClauses"], 8)
+        self.assertEqual(preview["warningCount"], 1)
+        rows = color_rows_for(trf)
+        self.assertEqual(len(rows), 8)
+        self.assertFalse(any(row["conditions"]["in_color01"] == "-" and row["results"]["out_color_name1"] == 'FEEL:"CYAN"' for row in rows))
+
+    def test_catchall_is_emitted_last_even_when_sorted_first(self):
+        header, body = self.rows[0], self.rows[1:]
+        trf, _ = convert_color_workbook(workbook_bytes([header] + sorted(body, key=lambda row: row[0])), {})
+        rows = color_rows_for(trf)
+        self.assertEqual(set(rows[-1]["conditions"].values()), {"-"})
+        self.assertTrue(all(set(row["conditions"].values()) != {"-"} for row in rows[:-1]))
+
+    def test_pantone_extraction_trims_before_removing_markers(self):
+        trf, _ = convert_color_workbook(workbook_bytes(self.rows), {})
+        name = color_rows_for(trf)[5]["results"]["out_color_name1"]
+        self.assertTrue(name.startswith('FEEL:"P " + replace(replace(upper case(replace(get value(extracted_data.briefSummary, "Color01"), "^\\\\s+|\\\\s+$", ""))'))
+
+    def test_pantone_condition_has_no_implicit_exclusions(self):
+        trf, _ = convert_color_workbook(workbook_bytes(self.rows), {})
+        condition = color_rows_for(trf)[5]["conditions"]["in_color01"]
+        self.assertNotIn("PANTONE", condition)
+        self.assertNotIn("PMS", condition)
+
+    def test_explicit_exclusions_are_compiled(self):
+        self.rows[6][0] = "starts with P (excluding PANTONE, PMS) and ends with C (case-insensitive)"
+        trf, preview = convert_color_workbook(workbook_bytes(self.rows), {})
+        self.assertEqual(preview["warningCount"], 0)
+        condition = color_rows_for(trf)[5]["conditions"]["in_color01"]
+        self.assertIn('not(matches(upper case(replace(?, "^\\\\s+|\\\\s+$", "")), "^PANTONE.*"))', condition)
+        self.assertIn("^PMS.*", condition)
+
+    def test_multi_character_suffix_is_preserved(self):
+        self.rows[6][0] = "starts with P and ends with 2X"
+        self.rows[6][4] = "EXAMPLE"
+        trf, _ = convert_color_workbook(workbook_bytes(self.rows), {})
+        row = color_rows_for(trf)[5]
+        self.assertIn('"^P.*2X$"', row["conditions"]["in_color01"])
+        self.assertTrue(row["results"]["out_color_name1"].endswith('+ " 2X"'))
+
+    def test_sparse_workbook_is_rejected_without_scanning_bounds(self):
+        wb = Workbook()
+        ws = wb.active
+        for row in self.rows:
+            ws.append(row)
+        ws.cell(1000000, 5, "x")
+        ws.cell(5, 16000, "x")
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        with self.assertRaisesRegex(ValueError, "at most 1000 input rows"):
+            parse_color_workbook(buffer.getvalue())
+
+
+class SapTasksConverterEdgeCaseTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = template_rows("SAP-Tasks-input-template.xlsx")
+
+    def decision_rows(self, rows):
+        trf, _ = convert_sap_tasks_workbook(workbook_bytes(rows), {})
+        return trf["rules"][0]["actions"][0]["config"]["decisionTable"]["rows"]
+
+    def test_combined_exists_condition_keeps_every_state(self):
+        rows = [self.rows[0], ["empty or exists"] + self.rows[2][1:], self.rows[3]]
+        conditions = [row["conditions"]["in_site_id"] for row in self.decision_rows(rows)]
+        self.assertEqual(conditions, ["FEEL:? = null", 'FEEL:? != null and not(matches(?, "^\\\\s*$"))', "-"])
+
+    def test_catchall_is_emitted_last_even_when_listed_first(self):
+        rows = [self.rows[0], self.rows[3], self.rows[1], self.rows[2]]
+        conditions = [row["conditions"]["in_site_id"] for row in self.decision_rows(rows)]
+        self.assertEqual(conditions[-1], "-")
+        self.assertNotIn("-", conditions[:-1])
+        self.assertEqual(conditions[0], "FEEL:? = null")
+
+    def test_sparse_workbook_is_rejected(self):
+        wb = Workbook()
+        ws = wb.active
+        for row in self.rows:
+            ws.append(row)
+        ws.cell(1, 16000, "OUTPUT (SAP Task 99)")
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        with self.assertRaisesRegex(ValueError, "at most 100 columns"):
+            convert_sap_tasks_workbook(buffer.getvalue(), {})
+
+        wb = Workbook()
+        ws = wb.active
+        for row in self.rows:
+            ws.append(row)
+        ws.cell(1000000, 1, "EXISTS")
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        with self.assertRaisesRegex(ValueError, "at most 1000 input rows"):
+            convert_sap_tasks_workbook(buffer.getvalue(), {})
 
 
 class ExportConfigApiTests(unittest.TestCase):

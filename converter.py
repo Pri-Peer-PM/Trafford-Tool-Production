@@ -99,6 +99,19 @@ OUTPUT_PATHS = {
 SKIP_PATTERN = re.compile(r"^\s*no\s+(?:rule|action)\s+required\s*$", re.I)
 
 
+EXCEL_MAX_ROWS = 1048576
+
+
+def bounded_sheet_rows(ws, max_rows: int, max_col: int, label: str) -> List[list]:
+    rows = []
+    for row_idx, row in enumerate(ws.iter_rows(min_row=1, max_col=max_col, values_only=True), 1):
+        if row_idx <= max_rows + 1:
+            rows.append(list(row))
+        elif any(value not in (None, "") for value in row) or row_idx > EXCEL_MAX_ROWS:
+            raise ValueError("The " + label + " workbook can contain at most " + str(max_rows) + " input rows.")
+    return rows
+
+
 def norm_space(value) -> str:
     if value is None:
         return ""
