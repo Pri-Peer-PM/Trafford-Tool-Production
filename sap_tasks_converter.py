@@ -63,14 +63,14 @@ def states_for_condition(text: str) -> List[str]:
     found = set()
     for part in re.split(r",|/|\bor\b", value):
         words = re.sub(r"[^a-z]+", " ", part).split()
-        negated = "not" in words or "non" in words
+        phrase = " ".join(words)
         empty_states = {"empty": "null", "blank": "blank", "whitespace": "whitespace"}
         named_empty = [state for word, state in empty_states.items() if word in words]
         if "exists" in words:
-            if negated and not named_empty:
+            if re.search(r"\b(?:not|non) exists\b", phrase):
                 return []
             found.add("exists")
-        elif negated and named_empty:
+        elif re.search(r"\b(?:not|non) (?:empty|blank|whitespace)\b", phrase):
             found.add("exists")
         else:
             found.update(named_empty)

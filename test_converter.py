@@ -427,6 +427,7 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
             "not empty": ["exists"],
             "non-blank": ["exists"],
             "not exists": [],
+            "empty, blank or whitespace (Site ID not provided)": ["null", "blank", "whitespace"],
         }
         for text, expected in cases.items():
             self.assertEqual(states_for_condition(text), expected, text)
