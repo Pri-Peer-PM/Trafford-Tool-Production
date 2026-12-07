@@ -191,3 +191,8 @@ pre {
   .hero { flex-direction: column; gap: 16px; }
   .stats-grid, .layout, .config-grid { grid-template-columns: 1fr; }
 }
+
+.admin-card { max-width: 860px; margin: 40px auto; }
+.admin-card h3 { margin: 20px 0 8px; }
+.admin-user-list { margin: 0; padding-left: 22px; color: var(--text); }
+.admin-user-list li { margin: 6px 0; }

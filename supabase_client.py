@@ -22,6 +22,10 @@ class SupabaseReadError(RuntimeError):
     pass
 
 
+class SupabaseAdminError(RuntimeError):
+    pass
+
+
 def supabase_settings():
     url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
     key = (
@@ -92,3 +96,16 @@ def fetch_latest_export_configuration(environment, access_token):
     except json.JSONDecodeError:
         rows = []
     return rows[0] if isinstance(rows, list) and rows else None
+
+
+def add_export_configuration_user(email, access_token):
+    supabase_request("POST", "/rest/v1/rpc/add_export_config_user", access_token, SupabaseAdminError, {"new_email": email})
+
+
+def list_export_configuration_users(access_token):
+    body = supabase_request("POST", "/rest/v1/rpc/list_export_config_users", access_token, SupabaseAdminError, {})
+    try:
+        rows = json.loads(body) if body else []
+    except json.JSONDecodeError:
+        rows = []
+    return rows if isinstance(rows, list) else []

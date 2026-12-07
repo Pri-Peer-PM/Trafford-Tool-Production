@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 from datetime import datetime
 
 from flask import Flask, jsonify, render_template, request, send_file
@@ -11,8 +12,11 @@ from supabase_client import (
     SupabaseInsertError,
     SupabaseNotConfigured,
     SupabaseReadError,
+    SupabaseAdminError,
     fetch_latest_export_configuration,
     insert_export_configuration,
+    add_export_configuration_user,
+    list_export_configuration_users,
 )
 
 app = Flask(__name__)
@@ -188,6 +192,34 @@ def generate():
         )
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
+
+
+@app.get("/admin")
+def admin_page():
+    return render_template("admin.html")
+
+
+@app.route("/api/admin/export-config-users", methods=["GET", "POST"])
+def admin_export_config_users():
+    access_token = bearer_token()
+    if not access_token:
+        return unauthorized()
+    try:
+        if request.method == "GET":
+            return jsonify({"users": list_export_configuration_users(access_token)})
+        data = request.get_json(silent=True) or {}
+        email = str(data.get("email", "")).strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return jsonify({"error": "A valid email address is required."}), 400
+        add_export_configuration_user(email, access_token)
+        return jsonify({"ok": True, "email": email}), 201
+    except SupabaseAccessDenied:
+        return jsonify({"error": "This Supabase user is not an export configuration admin."}), 403
+    except SupabaseNotConfigured as exc:
+        return jsonify({"error": str(exc)}), 503
+    except SupabaseAdminError as exc:
+        app.logger.error("Supabase admin user request failed: %s", exc)
+        return jsonify({"error": "Unable to process the admin user request."}), 502
 
 
 if __name__ == "__main__":

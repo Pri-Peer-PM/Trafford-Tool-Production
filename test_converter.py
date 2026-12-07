@@ -149,6 +149,26 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertEqual(response.get_json()["record"]["client_key"], "exampleclient")
         self.assertEqual(fetch.call_args.args[1], "test-user-token")
 
+
+    def test_admin_page_is_available(self):
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Export Configuration Admin", response.data)
+
+    def test_admin_users_requires_authentication(self):
+        response = self.client.get("/api/admin/export-config-users")
+        self.assertEqual(response.status_code, 401)
+
+    def test_admin_add_user_success(self):
+        with patch("app.add_export_configuration_user") as add_user:
+            response = self.client.post(
+                "/api/admin/export-config-users",
+                json={"email": "NEWUSER@example.com"},
+                headers=self.auth_headers,
+            )
+        self.assertEqual(response.status_code, 201)
+        add_user.assert_called_once_with("newuser@example.com", "test-user-token")
+
     def test_import_configuration_ui_is_present(self):
         with open("templates/index.html", encoding="utf-8") as handle:
             html = handle.read()
