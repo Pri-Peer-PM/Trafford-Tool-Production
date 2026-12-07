@@ -340,6 +340,11 @@ class ColorConverterReviewFixTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             convert_color_workbook(data, {})
 
+    def test_unread_columns_past_row_limit_are_ignored(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(2500, 6): "note"})
+        _, preview = convert_color_workbook(data, {})
+        self.assertEqual(preview["inputRows"], 9)
+
     def test_rows_after_blank_boundary_row_are_rejected(self):
         data = workbook_bytes("COLOR-input-template.xlsx", {(2002, 1): "contains CYAN"})
         with self.assertRaises(ValueError):

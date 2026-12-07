@@ -427,7 +427,7 @@ def read_first_sheet_rows(file_bytes: bytes, max_cols: int, max_rows: int = MAX_
             )
             for row_idx, cells in parser.parse():
                 if row_idx > max_rows:
-                    if any(cell["value"] not in (None, "") for cell in cells):
+                    if any(cell["column"] <= max_cols and cell["value"] not in (None, "") for cell in cells):
                         raise ValueError("The workbook has more than " + str(max_rows) + " rows; split it into smaller files.")
                     continue
                 while len(rows) < row_idx:
