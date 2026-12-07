@@ -8,6 +8,7 @@ from openpyxl import load_workbook
 
 MAX_WORKBOOK_ROWS = 2000
 MAX_WORKBOOK_COLUMNS = 100
+NEGATIONS = {"not", "non", "no", "t"}
 
 
 from converter import (
@@ -61,14 +62,15 @@ def states_for_condition(text: str) -> List[str]:
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     words = compact.split()
+    asserted = {word for idx, word in enumerate(words) if idx == 0 or words[idx - 1] not in NEGATIONS}
     states = []
-    if "empty" in words:
+    if "empty" in asserted:
         states.append("null")
-    if "blank" in words:
+    if "blank" in asserted:
         states.append("blank")
-    if "whitespace" in words:
+    if "whitespace" in asserted:
         states.append("whitespace")
-    if "exists" in words:
+    if "exists" in asserted:
         states.append("exists")
     return states
 

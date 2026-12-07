@@ -138,6 +138,14 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
         self.assertEqual(preview["actionableClauses"], 3)
         self.assertEqual(self.conditions(trf), ["FEEL:? = null", 'FEEL:? != null and not(matches(?, "^\\\\s*$"))', "-"])
 
+    def test_negated_states_are_not_matched(self):
+        from sap_tasks_converter import states_for_condition
+
+        self.assertEqual(states_for_condition("exists and is not blank"), ["exists"])
+        self.assertEqual(states_for_condition("exists and isn't empty"), ["exists"])
+        self.assertEqual(states_for_condition("non-empty"), [])
+        self.assertEqual(states_for_condition("empty, blank or whitespace"), ["null", "blank", "whitespace"])
+
     def test_catchall_row_is_emitted_last(self):
         self.rows = [self.rows[0], self.rows[3], self.rows[1], self.rows[2]]
         trf, _ = self.convert()
