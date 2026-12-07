@@ -107,12 +107,18 @@ class ColorConverterReviewFixTests(unittest.TestCase):
         ws = wb.active
         for row in self.rows:
             ws.append(row)
-        ws.cell(1000000, 1, "contains RED")
+        ws.cell(1000000, 1).number_format = "0.00"
         buffer = io.BytesIO()
         wb.save(buffer)
         _, preview = convert_color_workbook(buffer.getvalue(), {}, color_count=1)
         self.assertEqual(preview["inputRows"], 9)
-        self.assertIn("Only the first " + str(MAX_WORKBOOK_ROWS) + " worksheet rows were read.", preview["warnings"])
+        self.assertEqual(preview["warningCount"], 0)
+
+        ws.cell(MAX_WORKBOOK_ROWS + 1, 1, "contains RED")
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        with self.assertRaisesRegex(ValueError, "at most " + str(MAX_WORKBOOK_ROWS) + " rows"):
+            convert_color_workbook(buffer.getvalue(), {}, color_count=1)
 
 
 class SapTasksConverterReviewFixTests(unittest.TestCase):
@@ -149,12 +155,19 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
         for row in self.rows:
             ws.append(row)
         ws.cell(1, 16000).number_format = "0.00"
-        ws.cell(1000000, 1, "EXISTS")
+        ws.cell(1000000, 1).number_format = "0.00"
         buffer = io.BytesIO()
         wb.save(buffer)
         trf, preview = convert_sap_tasks_workbook(buffer.getvalue(), {})
         self.assertEqual(preview["inputRows"], 3)
         self.assertEqual(len(trf["rules"][0]["actions"][0]["config"]["decisionTable"]["outputs"]), 14)
+
+    def test_rows_after_limit_with_data_are_rejected(self):
+        from sap_tasks_converter import MAX_WORKBOOK_ROWS
+
+        self.rows += [[None]] * (MAX_WORKBOOK_ROWS - len(self.rows)) + [["EXISTS"]]
+        with self.assertRaisesRegex(ValueError, "at most " + str(MAX_WORKBOOK_ROWS) + " rows"):
+            self.convert()
 
 
 class ConverterSmokeTests(unittest.TestCase):

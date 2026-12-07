@@ -98,9 +98,7 @@ def parse_sap_tasks_sheet(ws) -> Tuple[str, List[str], List[SapTaskInputRow], Li
     row_summaries: List[dict] = []
     warnings: List[str] = []
 
-    if (ws.max_row or 0) > MAX_WORKBOOK_ROWS:
-        warnings.append("Only the first " + str(MAX_WORKBOOK_ROWS) + " worksheet rows were read.")
-    sheet_rows = ws.iter_rows(min_row=2, max_row=MAX_WORKBOOK_ROWS, max_col=column_count, values_only=True)
+    sheet_rows = ws.iter_rows(min_row=2, max_col=column_count, values_only=True)
     for row_idx, raw_values in enumerate(sheet_rows, 2):
         raw_values = list(raw_values or [])[:column_count]
         raw_values += [None] * (column_count - len(raw_values))
@@ -108,6 +106,8 @@ def parse_sap_tasks_sheet(ws) -> Tuple[str, List[str], List[SapTaskInputRow], Li
         values = [norm_space(value) for value in raw_values[1:]]
         if not condition_text and not any(values):
             continue
+        if row_idx > MAX_WORKBOOK_ROWS:
+            raise ValueError("The SAP Tasks workbook can contain at most " + str(MAX_WORKBOOK_ROWS) + " rows; row " + str(row_idx) + " has data.")
         outputs = dict(zip(output_fields, values))
         row = SapTaskInputRow(row_idx, condition_text, outputs)
         row.states = states_for_condition(condition_text)

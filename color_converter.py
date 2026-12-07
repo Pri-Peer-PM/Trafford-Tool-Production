@@ -144,13 +144,13 @@ def parse_color_sheet(ws) -> Tuple[List[ColorClause], List[dict], List[str]]:
     clauses: List[ColorClause] = []
     row_summaries: List[dict] = []
     warnings: List[str] = []
-    if (ws.max_row or 0) > MAX_WORKBOOK_ROWS:
-        warnings.append("Only the first " + str(MAX_WORKBOOK_ROWS) + " worksheet rows were read.")
-    sheet_rows = ws.iter_rows(min_row=2, max_row=MAX_WORKBOOK_ROWS, max_col=COLOR_COLUMNS, values_only=True)
+    sheet_rows = ws.iter_rows(min_row=2, max_col=COLOR_COLUMNS, values_only=True)
     for row_idx, raw_values in enumerate(sheet_rows, 2):
         values = padded_row(raw_values, COLOR_COLUMNS)
         if not any(values):
             continue
+        if row_idx > MAX_WORKBOOK_ROWS:
+            raise ValueError("The Color Tools workbook can contain at most " + str(MAX_WORKBOOK_ROWS) + " rows; row " + str(row_idx) + " has data.")
         clause = ColorClause(row_idx, *values)
         active = []
         if not is_any_value(clause.color_input) and not is_empty_value(clause.color_input):
