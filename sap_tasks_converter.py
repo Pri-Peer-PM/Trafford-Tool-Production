@@ -70,7 +70,7 @@ def states_for_condition(text: str) -> List[str]:
             if re.search(r"\b(?:not|non) exists\b", phrase):
                 return []
             found.add("exists")
-        elif re.search(r"\b(?:not|non) (?:empty|blank|whitespace)\b", phrase):
+        elif re.search(r"\b(?:not|non)(?: [a-z]+){0,2} (?:empty|blank|whitespace)\b", phrase):
             found.add("exists")
         else:
             found.update(named_empty)
