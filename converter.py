@@ -404,6 +404,27 @@ def feel_null() -> str:
     return "FEEL:null"
 
 
+MAX_TEMPLATE_ROWS = 2000
+MAX_TEMPLATE_COLUMNS = 100
+
+
+def read_first_sheet_rows(file_bytes: bytes, max_cols: int, max_rows: int = MAX_TEMPLATE_ROWS) -> List[list]:
+    wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+    try:
+        ws = wb[wb.sheetnames[0]]
+        rows: List[list] = []
+        for idx, row in enumerate(ws.iter_rows(min_row=1, max_row=max_rows + 1, max_col=max_cols, values_only=True), 1):
+            values = list(row) + [None] * (max_cols - len(row))
+            if idx > max_rows:
+                if any(value not in (None, "") for value in values):
+                    raise ValueError("The workbook has more than " + str(max_rows) + " rows; split it into smaller files.")
+                break
+            rows.append(values)
+        return rows
+    finally:
+        wb.close()
+
+
 def field_value_expr(field: str) -> str:
     return "get value(extracted_data.briefSummary, " + json.dumps(field, ensure_ascii=False) + ")"
 

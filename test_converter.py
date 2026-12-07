@@ -4,6 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
+from openpyxl import Workbook, load_workbook
+
 from app import app
 from color_converter import convert_color_workbook
 from converter import convert_workbook
@@ -263,6 +265,107 @@ class SapTasksConverterTests(unittest.TestCase):
             javascript = handle.read()
         self.assertIn("/api/sap-tasks/preview", javascript)
         self.assertIn("/api/sap-tasks/generate", javascript)
+
+
+def workbook_bytes(path, edits=None, reorder=None):
+    wb = load_workbook(path)
+    ws = wb.active
+    if reorder:
+        rows = [[cell.value for cell in row] for row in ws.iter_rows(min_row=2)]
+        for offset, source_index in enumerate(reorder):
+            for col, value in enumerate(rows[source_index], 1):
+                ws.cell(offset + 2, col).value = value
+    for (row, col), value in (edits or {}).items():
+        ws.cell(row, col).value = value
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def color01_rows(trf):
+    return trf["rules"][-1]["actions"][0]["config"]["decisionTable"]["rows"]
+
+
+class ColorConverterReviewFixTests(unittest.TestCase):
+    def test_incomplete_condition_is_skipped_not_wildcard(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(2, 1): "contains"})
+        trf, preview = convert_color_workbook(data, {})
+        self.assertEqual(preview["actionableClauses"], 8)
+        self.assertTrue(any("could not parse color condition: contains" in w for w in preview["warnings"]))
+        rows = color01_rows(trf)
+        self.assertEqual(len(rows), 8)
+        for row in rows[:-1]:
+            self.assertNotEqual(set(row["conditions"].values()), {"-"})
+
+    def test_catchall_is_emitted_last_when_listed_first(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", reorder=[8, 0, 1, 2, 3, 4, 5, 6, 7])
+        trf, _ = convert_color_workbook(data, {})
+        rule = trf["rules"][-1]["actions"][0]["config"]
+        rows = rule["decisionTable"]["rows"]
+        self.assertIn("CYAN", rows[0]["conditions"]["in_color01"])
+        self.assertEqual(set(rows[-1]["conditions"].values()), {"-"})
+        self.assertEqual(rows[-1]["results"]["out_color_name1"], "FEEL:null")
+        self.assertTrue(rule["ruleTable"]["rowValues"][-1]["inputs"][0].lower().startswith("any other value"))
+
+    def test_pantone_extraction_trims_input_before_stripping_markers(self):
+        trf, _ = convert_color_workbook(workbook_bytes("COLOR-input-template.xlsx"), {})
+        pantone = color01_rows(trf)[5]["results"]["out_color_name1"]
+        self.assertIn('replace(upper case(replace(get value(extracted_data.briefSummary, "Color01"), "^\\\\s+|\\\\s+$", "")), "^P', pantone)
+
+    def test_prefix_condition_has_no_implicit_exclusions(self):
+        trf, _ = convert_color_workbook(workbook_bytes("COLOR-input-template.xlsx"), {})
+        condition = color01_rows(trf)[5]["conditions"]["in_color01"]
+        self.assertNotIn("PANTONE", condition)
+        self.assertNotIn("PMS", condition)
+
+    def test_explicit_exclusions_are_compiled(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(7, 1): "starts with P (excluding PANTONE, PMS) and ends with C"})
+        trf, preview = convert_color_workbook(data, {})
+        self.assertEqual(preview["warningCount"], 0)
+        condition = color01_rows(trf)[5]["conditions"]["in_color01"]
+        self.assertIn('not(matches(upper case(replace(?, "^\\\\s+|\\\\s+$", "")), "^PANTONE.*"))', condition)
+        self.assertIn('"^PMS.*"', condition)
+
+    def test_multi_character_suffix_is_preserved(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(7, 1): "starts with P and ends with 2X", (7, 5): "EXAMPLE BOOK"})
+        trf, _ = convert_color_workbook(data, {})
+        row = color01_rows(trf)[5]
+        self.assertIn('"^P.*2X$"', row["conditions"]["in_color01"])
+        self.assertTrue(row["results"]["out_color_name1"].endswith('+ " 2X"'))
+
+    def test_oversized_sheet_is_rejected(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(2001, 1): "contains CYAN"})
+        with self.assertRaises(ValueError):
+            convert_color_workbook(data, {})
+
+    def test_sparse_far_cell_does_not_expand_scan(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(1048576, 16384): "x"})
+        _, preview = convert_color_workbook(data, {})
+        self.assertEqual(preview["inputRows"], 9)
+
+
+class SapTasksReviewFixTests(unittest.TestCase):
+    def test_combined_empty_or_exists_keeps_both_states(self):
+        data = workbook_bytes("SAP-Tasks-input-template.xlsx", {(2, 1): "empty or exists"})
+        trf, preview = convert_sap_tasks_workbook(data, {})
+        self.assertEqual(preview["rows"][0]["states"], ["null", "exists"])
+        rows = trf["rules"][0]["actions"][0]["config"]["decisionTable"]["rows"]
+        self.assertEqual(rows[0]["conditions"]["in_site_id"], "FEEL:? = null")
+        self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
+
+    def test_catchall_is_emitted_last_when_listed_first(self):
+        data = workbook_bytes("SAP-Tasks-input-template.xlsx", reorder=[2, 0, 1])
+        trf, _ = convert_sap_tasks_workbook(data, {})
+        config = trf["rules"][0]["actions"][0]["config"]
+        rows = config["decisionTable"]["rows"]
+        self.assertEqual(rows[0]["conditions"]["in_site_id"], "FEEL:? = null")
+        self.assertEqual(rows[-1]["conditions"]["in_site_id"], "-")
+        self.assertEqual(config["ruleTable"]["rowValues"][-1]["inputs"], ["any value"])
+
+    def test_too_many_columns_is_rejected(self):
+        data = workbook_bytes("SAP-Tasks-input-template.xlsx", {(1, 101): "OUTPUT (SAP Task 101)"})
+        with self.assertRaises(ValueError):
+            convert_sap_tasks_workbook(data, {})
 
 
 class ExportConfigApiTests(unittest.TestCase):
