@@ -102,10 +102,14 @@ SKIP_PATTERN = re.compile(r"^\s*no\s+(?:rule|action)\s+required\s*$", re.I)
 MAX_UPLOAD_SHEET_ROWS = 5000
 
 
-def bounded_sheet_rows(ws, label: str, **kwargs):
+def bounded_sheet_rows(ws, label: str, min_row: int = 1, **kwargs):
+    message = "The " + label + " workbook can span at most " + str(MAX_UPLOAD_SHEET_ROWS) + " rows; remove unused rows below the data."
     if ws.max_row is not None and ws.max_row > MAX_UPLOAD_SHEET_ROWS:
-        raise ValueError("The " + label + " workbook can span at most " + str(MAX_UPLOAD_SHEET_ROWS) + " rows; remove unused rows below the data.")
-    return ws.iter_rows(max_row=MAX_UPLOAD_SHEET_ROWS, values_only=True, **kwargs)
+        raise ValueError(message)
+    for row_idx, row in enumerate(ws.iter_rows(min_row=min_row, values_only=True, **kwargs), min_row):
+        if row_idx > MAX_UPLOAD_SHEET_ROWS:
+            raise ValueError(message)
+        yield row
 
 
 def norm_space(value) -> str:

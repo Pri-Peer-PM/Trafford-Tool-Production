@@ -8,7 +8,7 @@ from openpyxl import Workbook, load_workbook
 
 from app import app
 from color_converter import convert_color_workbook
-from converter import convert_workbook
+from converter import bounded_sheet_rows, convert_workbook
 from sap_tasks_converter import convert_sap_tasks_workbook
 from supabase_client import SupabaseNotConfigured
 
@@ -357,6 +357,19 @@ class ColorConverterReviewFixTests(unittest.TestCase):
         too_many = [self.rows[0]] + [self.rows[1]] * 501
         with self.assertRaisesRegex(ValueError, "at most 500 input rows"):
             self.convert_rows(too_many)
+
+
+class BoundedSheetRowsTests(unittest.TestCase):
+    def test_rows_past_limit_are_rejected_without_dimensions(self):
+        class NoDimensionSheet:
+            max_row = None
+
+            def iter_rows(self, min_row=1, values_only=True, **kwargs):
+                for _ in range(min_row, 5003):
+                    yield ("value",)
+
+        with self.assertRaisesRegex(ValueError, "at most 5000 rows"):
+            list(bounded_sheet_rows(NoDimensionSheet(), "Color Tools", min_row=2))
 
 
 class SapTasksConverterReviewFixTests(unittest.TestCase):
