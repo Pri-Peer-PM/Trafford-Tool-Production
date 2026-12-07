@@ -14,7 +14,9 @@ MAX_WORKBOOK_COLUMNS = 200
 
 def open_first_sheet(file_bytes: bytes):
     wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
-    return wb, wb[wb.sheetnames[0]]
+    ws = wb[wb.sheetnames[0]]
+    ws.reset_dimensions()
+    return wb, ws
 
 
 def sheet_header(ws, min_columns: int = 0) -> List:
