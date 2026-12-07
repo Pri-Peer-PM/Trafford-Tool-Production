@@ -401,6 +401,7 @@ class SapTasksConverterTests(unittest.TestCase):
         self.assertEqual(states_for_condition("exists and is not (blank or whitespace)"), [])
         self.assertEqual(states_for_condition("whitespace and not blank"), [])
         self.assertEqual(states_for_condition("empty or blank (no value)"), ["null", "blank"])
+        self.assertEqual(states_for_condition("empty (no value), blank or whitespace"), ["null", "blank", "whitespace"])
 
     def test_values_without_output_header_are_rejected(self):
         def edit(ws):
