@@ -10,6 +10,7 @@ from converter import (
     feel_null,
     feel_string,
     MAX_WORKBOOK_COLUMNS,
+    is_blank_cell,
     iter_sheet_rows,
     make_rule_shell,
     norm_space,
@@ -92,7 +93,7 @@ def _parse_sap_tasks_rows(ws) -> Tuple[str, List[str], List[SapTaskInputRow], Li
     warnings: List[str] = []
 
     for row_idx, raw_values in iter_sheet_rows(ws, MAX_WORKBOOK_COLUMNS):
-        unlabeled = next((col for col in range(len(header), len(raw_values)) if raw_values[col] not in (None, "")), None)
+        unlabeled = next((col for col in range(len(header), len(raw_values)) if not is_blank_cell(raw_values[col])), None)
         if unlabeled is not None:
             raise ValueError("Row " + str(row_idx) + " has a value in column " + str(unlabeled + 1) + ", which has no OUTPUT header.")
         condition_text = clean_text(raw_values[0])
