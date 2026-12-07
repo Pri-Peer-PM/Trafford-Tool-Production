@@ -98,7 +98,7 @@ def _parse_condition(clause: ColorClause, original: str) -> None:
         clause.prefix = clean_text(prefix).upper()
         clause.suffix = clean_text(prefix_match.group(2)).upper().strip(".")
         suffix = book_suffix(clause.output_book_text)
-        if suffix and clause.suffix and suffix != clause.suffix:
+        if suffix and clause.suffix and not clause.suffix.endswith(suffix):
             clause.warnings.append(
                 "Row " + str(clause.row_number) + ": condition ends with " + clause.suffix + " but the output book is " + clause.output_book_text + "; using " + suffix + "."
             )

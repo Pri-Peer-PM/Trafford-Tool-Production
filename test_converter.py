@@ -506,6 +506,16 @@ class ColorReviewFixTests(unittest.TestCase):
         _, rows = color01_rows([["starts with P and ends with 2X", "any value", "any value", "Color01 (uppercase)", "EXAMPLE"]])
         self.assertIn('"^P.*2X$"', rows[0]["conditions"]["in_color01"])
 
+    def test_book_suffix_keeps_compatible_explicit_suffix(self):
+        preview, rows = color01_rows([["starts with P and ends with 2C", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]])
+        self.assertEqual(preview["warningCount"], 0)
+        self.assertIn('"^P.*2C$"', rows[0]["conditions"]["in_color01"])
+
+    def test_book_suffix_overrides_conflicting_suffix(self):
+        preview, rows = color01_rows([["starts with P and ends with U", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]])
+        self.assertEqual(preview["warningCount"], 1)
+        self.assertIn('"^P.*C$"', rows[0]["conditions"]["in_color01"])
+
     def test_sparse_workbook_is_rejected(self):
         wb = Workbook()
         ws = wb.active
