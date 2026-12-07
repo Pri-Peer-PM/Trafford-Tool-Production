@@ -338,10 +338,15 @@ class ColorConverterReviewFixTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             convert_color_workbook(data, {})
 
-    def test_sparse_far_cell_does_not_expand_scan(self):
-        data = workbook_bytes("COLOR-input-template.xlsx", {(1048576, 16384): "x"})
-        _, preview = convert_color_workbook(data, {})
-        self.assertEqual(preview["inputRows"], 9)
+    def test_rows_after_blank_boundary_row_are_rejected(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(2002, 1): "contains CYAN"})
+        with self.assertRaises(ValueError):
+            convert_color_workbook(data, {})
+
+    def test_sparse_far_cell_is_rejected_quickly(self):
+        data = workbook_bytes("COLOR-input-template.xlsx", {(1048576, 1): "x"})
+        with self.assertRaises(ValueError):
+            convert_color_workbook(data, {})
 
 
 class SapTasksReviewFixTests(unittest.TestCase):

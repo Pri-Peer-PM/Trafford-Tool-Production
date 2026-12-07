@@ -412,13 +412,14 @@ def read_first_sheet_rows(file_bytes: bytes, max_cols: int, max_rows: int = MAX_
     wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
     try:
         ws = wb[wb.sheetnames[0]]
+        ws.reset_dimensions()
         rows: List[list] = []
-        for idx, row in enumerate(ws.iter_rows(min_row=1, max_row=max_rows + 1, max_col=max_cols, values_only=True), 1):
+        for idx, row in enumerate(ws.iter_rows(min_row=1, max_col=max_cols, values_only=True), 1):
             values = list(row) + [None] * (max_cols - len(row))
             if idx > max_rows:
                 if any(value not in (None, "") for value in values):
                     raise ValueError("The workbook has more than " + str(max_rows) + " rows; split it into smaller files.")
-                break
+                continue
             rows.append(values)
         return rows
     finally:
