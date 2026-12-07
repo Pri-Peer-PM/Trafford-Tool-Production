@@ -98,9 +98,17 @@ def parse_sap_tasks_sheet(ws) -> Tuple[str, List[str], List[SapTaskInputRow], Li
     row_summaries: List[dict] = []
     warnings: List[str] = []
 
-    sheet_rows = ws.iter_rows(min_row=2, max_col=column_count, values_only=True)
+    sheet_rows = ws.iter_rows(min_row=2, max_col=MAX_WORKBOOK_COLUMNS + 1, values_only=True)
     for row_idx, raw_values in enumerate(sheet_rows, 2):
-        raw_values = list(raw_values or [])[:column_count]
+        if not any(value is not None for value in raw_values or ()):
+            continue
+        raw_values = list(raw_values or [])
+        unlabeled = [col for col, value in enumerate(raw_values[column_count:], column_count + 1) if clean_text(value)]
+        if unlabeled:
+            raise ValueError(
+                "Row " + str(row_idx) + " has a value in column " + str(unlabeled[0]) + ", which has no 'OUTPUT (...)' header."
+            )
+        raw_values = raw_values[:column_count]
         raw_values += [None] * (column_count - len(raw_values))
         condition_text = clean_text(raw_values[0])
         values = [norm_space(value) for value in raw_values[1:]]

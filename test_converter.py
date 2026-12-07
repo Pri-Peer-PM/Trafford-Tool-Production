@@ -162,6 +162,11 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
         self.assertEqual(preview["inputRows"], 3)
         self.assertEqual(len(trf["rules"][0]["actions"][0]["config"]["decisionTable"]["outputs"]), 14)
 
+    def test_values_under_blank_trailing_header_are_rejected(self):
+        self.rows[2] = self.rows[2] + [None, "Unlabeled Task"]
+        with self.assertRaisesRegex(ValueError, "Row 3 has a value in column 16"):
+            self.convert()
+
     def test_rows_after_limit_with_data_are_rejected(self):
         from sap_tasks_converter import MAX_WORKBOOK_ROWS
 

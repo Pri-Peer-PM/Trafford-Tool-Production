@@ -146,6 +146,8 @@ def parse_color_sheet(ws) -> Tuple[List[ColorClause], List[dict], List[str]]:
     warnings: List[str] = []
     sheet_rows = ws.iter_rows(min_row=2, max_col=COLOR_COLUMNS, values_only=True)
     for row_idx, raw_values in enumerate(sheet_rows, 2):
+        if not any(value is not None for value in raw_values or ()):
+            continue
         values = padded_row(raw_values, COLOR_COLUMNS)
         if not any(values):
             continue
