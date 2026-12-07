@@ -6,7 +6,9 @@ from datetime import datetime
 
 from flask import Flask, jsonify, redirect, render_template, request, send_file
 
+from color_converter import convert_color_workbook
 from converter import convert_workbook
+from sap_tasks_converter import convert_sap_tasks_workbook
 from supabase_client import (
     SupabaseAccessDenied,
     SupabaseInsertError,
@@ -164,6 +166,84 @@ def sample_input():
     if not os.path.exists(path):
         return jsonify({"error": "RULE-input-template.xlsx was not found next to app.py"}), 404
     return send_file(path, as_attachment=True, download_name="RULE-input-template.xlsx")
+
+
+@app.get("/sample-color-input")
+def sample_color_input():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "COLOR-input-template.xlsx")
+    if not os.path.exists(path):
+        return jsonify({"error": "COLOR-input-template.xlsx was not found next to app.py"}), 404
+    return send_file(path, as_attachment=True, download_name="COLOR-input-template.xlsx")
+
+
+@app.post("/api/color/preview")
+def color_preview():
+    try:
+        data, filename = read_upload()
+        trf, summary = convert_color_workbook(data, request_options())
+        summary["filename"] = filename
+        return jsonify(summary)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.post("/api/color/generate")
+def color_generate():
+    try:
+        data, filename = read_upload()
+        trf, summary = convert_color_workbook(data, request_options())
+        if not trf["rules"]:
+            raise ValueError("No actionable color rules were found in the Excel file.")
+        payload = json.dumps(trf, indent=2, ensure_ascii=False).encode("utf-8")
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        download_name = "COLOR-rules-export-" + stamp + ".trf"
+        return send_file(
+            io.BytesIO(payload),
+            mimetype="application/json",
+            as_attachment=True,
+            download_name=download_name,
+        )
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.get("/sample-sap-tasks-input")
+def sample_sap_tasks_input():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "SAP-Tasks-input-template.xlsx")
+    if not os.path.exists(path):
+        return jsonify({"error": "SAP-Tasks-input-template.xlsx was not found next to app.py"}), 404
+    return send_file(path, as_attachment=True, download_name="SAP-Tasks-input-template.xlsx")
+
+
+@app.post("/api/sap-tasks/preview")
+def sap_tasks_preview():
+    try:
+        data, filename = read_upload()
+        trf, summary = convert_sap_tasks_workbook(data, request_options())
+        summary["filename"] = filename
+        return jsonify(summary)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.post("/api/sap-tasks/generate")
+def sap_tasks_generate():
+    try:
+        data, filename = read_upload()
+        trf, summary = convert_sap_tasks_workbook(data, request_options())
+        if not trf["rules"]:
+            raise ValueError("No actionable SAP Tasks rules were found in the Excel file.")
+        payload = json.dumps(trf, indent=2, ensure_ascii=False).encode("utf-8")
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        download_name = "SAP-Tasks-Billables-rules-export-" + stamp + ".trf"
+        return send_file(
+            io.BytesIO(payload),
+            mimetype="application/json",
+            as_attachment=True,
+            download_name=download_name,
+        )
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
 
 
 @app.post("/api/preview")

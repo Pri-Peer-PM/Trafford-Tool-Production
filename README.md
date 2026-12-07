@@ -9,12 +9,16 @@ This public production edition uses generic sample data and generic export defau
 - Upload `.xlsx` rule input files
 - Parse rule notes into structured mapping clauses
 - Group related outputs into multi-output rules
+- Convert color mapping workbooks into Color01-Color10 rule exports
+- Convert SAP task mapping workbooks into SAP task/billable rule exports
 - Generate executable `EvaluateDMN` rules with FEEL expressions
 - Preview generated rules, source rows, and warnings before export
 - Download a `.trf` JSON export
+- Follow the visual three-step workflow: Input Template, Input File, Generate & Download
 - Edit client, site, status, naming prefix, and exported-by metadata
 - Import client and site configuration values from an existing `.trf`/JSON export
-- Download a generic input template from the UI
+- Download generic input templates from the UI
+- Use Settings from the right side of the header to manage export configuration and approved users
 
 ## Run locally
 
@@ -42,7 +46,9 @@ python3 -m venv .venv
 .venv/bin/python -m unittest -v test_converter.py
 ```
 
-## Input format
+## Input formats
+
+### Rules Hub Tools
 
 The expected Excel columns are:
 
@@ -54,6 +60,14 @@ The expected Excel columns are:
 6. `RULE NOTES`
 
 Rows containing `no rule required` or `no action required` are skipped. Malformed or incomplete notes are shown as conversion warnings in the UI.
+
+### Color Tools
+
+Use the generic `COLOR-input-template.xlsx` layout. The converter expands the template into consistent Color01 through Color10 `EvaluateDMN` rules.
+
+### SAP Task Tools
+
+Use the generic `SAP-Tasks-input-template.xlsx` layout. The converter expands empty, blank, whitespace, existing-value, and catch-all Site ID states into one SAP Tasks/Billables rule.
 
 ## Production deployment
 

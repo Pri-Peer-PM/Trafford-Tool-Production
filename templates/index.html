@@ -12,10 +12,11 @@
     <div class="brand">PROPELiS</div>
     <nav class="nav">
       <button class="nav-link active" id="rulesNavLink" type="button">Rules Hub Tools</button>
-      <button class="nav-link" id="settingsNavLink" type="button">Settings</button>
+      <button class="nav-link" id="colorNavLink" type="button">Color Tools</button>
+      <button class="nav-link" id="sapTasksNavLink" type="button">SAP Task Tools</button>
     </nav>
     <div class="top-actions">
-      <span class="icon-button">⚙</span>
+      <button class="nav-link settings-link" id="settingsNavLink" type="button"><span class="settings-icon" aria-hidden="true">⚙</span><span>Settings</span></button>
       <span class="avatar">PS</span>
     </div>
   </header>
@@ -43,8 +44,24 @@
         <p>Transform Excel rule specifications into executable TRF rule exports</p>
       </div>
       <div class="hero-actions">
-        <button class="button secondary" id="sampleButton" type="button">Input Format</button>
-        <button class="button primary" id="downloadTopButton" type="button">Export TRF</button>
+        <button class="button secondary" id="sampleButton" data-step-target="template" type="button">Input Template</button>
+      </div>
+    </section>
+
+    <section class="workflow-steps" aria-label="Three step conversion workflow">
+      <div class="workflow-step" data-workflow-step="template" data-tooltip="DOWNLOAD" tabindex="0">
+        <span class="step-number">1</span>
+        <span class="step-copy"><small>STEP 1</small><strong>Input Template</strong></span>
+      </div>
+      <span class="step-connector connector-file" aria-hidden="true"></span>
+      <div class="workflow-step" data-workflow-step="file" data-tooltip="UPLOAD" tabindex="0">
+        <span class="step-number">2</span>
+        <span class="step-copy"><small>STEP 2</small><strong>Input File</strong></span>
+      </div>
+      <span class="step-connector connector-download" aria-hidden="true"></span>
+      <div class="workflow-step" data-workflow-step="download" data-tooltip="GENERATE" tabindex="0">
+        <span class="step-number">3</span>
+        <span class="step-copy"><small>STEP 3</small><strong>Generate &amp; Download</strong></span>
       </div>
     </section>
 
@@ -72,7 +89,7 @@
     </section>
 
     <div class="layout rules-layout">
-      <section class="panel upload-panel">
+      <section class="panel upload-panel" data-step-target="file">
         <div class="panel-heading">
           <div>
             <h2>Input File</h2>
@@ -90,7 +107,7 @@
 
         <div class="button-row">
           <button class="button secondary" id="previewButton" type="button">Preview Rules</button>
-          <button class="button primary" id="downloadButton" type="button">Generate & Download</button>
+          <button class="button primary" id="downloadButton" data-step-target="download" type="button">Generate & Download</button>
         </div>
         <div class="status" id="statusMessage">Ready</div>
       </section>
@@ -146,6 +163,262 @@
         </div>
       </div>
       <pre id="jsonPreview"></pre>
+    </section>
+    </div>
+
+    <div id="colorView" hidden>
+    <section class="hero">
+      <div>
+        <h1>Color Tools</h1>
+        <p>Transform color rule matrices into executable TRF color exports</p>
+      </div>
+      <div class="hero-actions">
+        <button class="button secondary" id="colorSampleButton" data-step-target="template" type="button">Input Template</button>
+      </div>
+    </section>
+
+    <section class="workflow-steps" aria-label="Three step conversion workflow">
+      <div class="workflow-step" data-workflow-step="template" data-tooltip="DOWNLOAD" tabindex="0">
+        <span class="step-number">1</span>
+        <span class="step-copy"><small>STEP 1</small><strong>Input Template</strong></span>
+      </div>
+      <span class="step-connector connector-file" aria-hidden="true"></span>
+      <div class="workflow-step" data-workflow-step="file" data-tooltip="UPLOAD" tabindex="0">
+        <span class="step-number">2</span>
+        <span class="step-copy"><small>STEP 2</small><strong>Input File</strong></span>
+      </div>
+      <span class="step-connector connector-download" aria-hidden="true"></span>
+      <div class="workflow-step" data-workflow-step="download" data-tooltip="GENERATE" tabindex="0">
+        <span class="step-number">3</span>
+        <span class="step-copy"><small>STEP 3</small><strong>Generate &amp; Download</strong></span>
+      </div>
+    </section>
+
+    <section class="stats-grid" aria-label="Color conversion summary">
+      <article class="stat-card purple">
+        <div class="stat-icon">▦</div>
+        <strong id="colorStatRows">0</strong>
+        <span>Input Rows</span>
+      </article>
+      <article class="stat-card green">
+        <div class="stat-icon">✓</div>
+        <strong id="colorStatActionable">0</strong>
+        <span>Actionable Clauses</span>
+      </article>
+      <article class="stat-card blue">
+        <div class="stat-icon">◈</div>
+        <strong id="colorStatRules">0</strong>
+        <span>Generated Rules</span>
+      </article>
+      <article class="stat-card amber">
+        <div class="stat-icon">!</div>
+        <strong id="colorStatWarnings">0</strong>
+        <span>Warnings</span>
+      </article>
+    </section>
+
+    <div class="layout rules-layout">
+      <section class="panel upload-panel" data-step-target="file">
+        <div class="panel-heading">
+          <div>
+            <h2>Input File</h2>
+            <p>Upload COLOR-input-template.xlsx or a workbook using the same color template</p>
+          </div>
+        </div>
+
+        <label class="dropzone" id="colorDropzone" for="colorFileInput">
+          <input id="colorFileInput" type="file" accept=".xlsx">
+          <span class="drop-icon">⇪</span>
+          <strong>Drop Excel file here</strong>
+          <small>or click to browse — .xlsx only</small>
+          <span class="file-name" id="colorFileName">No file selected</span>
+        </label>
+
+        <div class="button-row">
+          <button class="button secondary" id="colorPreviewButton" type="button">Preview Color Rules</button>
+          <button class="button primary" id="colorDownloadButton" data-step-target="download" type="button">Generate & Download</button>
+        </div>
+        <div class="status" id="colorStatusMessage">Ready</div>
+      </section>
+    </div>
+
+    <section class="panel warnings-panel hidden" id="colorWarningsPanel">
+      <div class="panel-heading">
+        <div>
+          <h2>Color Conversion Warnings</h2>
+          <p>Template rows requiring review before or after import</p>
+        </div>
+      </div>
+      <ul id="colorWarningsList" class="warnings-list"></ul>
+    </section>
+
+    <section class="panel results-panel">
+      <div class="panel-heading results-heading">
+        <div>
+          <h2>Generated Color Rules Preview</h2>
+          <p id="colorResultsSubtitle">Upload a file and run Preview Color Rules</p>
+        </div>
+        <div class="filter-pills">
+          <span>Color Mapping</span>
+          <span>Executable DMN</span>
+          <span>FIRST hit policy</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Type</th>
+              <th>Inputs</th>
+              <th>Outputs</th>
+              <th>Rows</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="colorRulesTable">
+            <tr class="empty-row"><td colspan="6">No color preview generated yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel json-panel hidden" id="colorJsonPanel">
+      <div class="panel-heading">
+        <div>
+          <h2>First Color Rule JSON Preview</h2>
+          <p>Structural check of the generated executable DMN payload</p>
+        </div>
+      </div>
+      <pre id="colorJsonPreview"></pre>
+    </section>
+    </div>
+
+    <div id="sapTasksView" hidden>
+    <section class="hero">
+      <div>
+        <h1>SAP Task Tools</h1>
+        <p>Transform SAP task mapping matrices into executable TRF exports</p>
+      </div>
+      <div class="hero-actions">
+        <button class="button secondary" id="sapTasksSampleButton" data-step-target="template" type="button">Input Template</button>
+      </div>
+    </section>
+
+    <section class="workflow-steps" aria-label="Three step conversion workflow">
+      <div class="workflow-step" data-workflow-step="template" data-tooltip="DOWNLOAD" tabindex="0">
+        <span class="step-number">1</span>
+        <span class="step-copy"><small>STEP 1</small><strong>Input Template</strong></span>
+      </div>
+      <span class="step-connector connector-file" aria-hidden="true"></span>
+      <div class="workflow-step" data-workflow-step="file" data-tooltip="UPLOAD" tabindex="0">
+        <span class="step-number">2</span>
+        <span class="step-copy"><small>STEP 2</small><strong>Input File</strong></span>
+      </div>
+      <span class="step-connector connector-download" aria-hidden="true"></span>
+      <div class="workflow-step" data-workflow-step="download" data-tooltip="GENERATE" tabindex="0">
+        <span class="step-number">3</span>
+        <span class="step-copy"><small>STEP 3</small><strong>Generate &amp; Download</strong></span>
+      </div>
+    </section>
+
+    <section class="stats-grid" aria-label="SAP Tasks conversion summary">
+      <article class="stat-card purple">
+        <div class="stat-icon">▦</div>
+        <strong id="sapTasksStatRows">0</strong>
+        <span>Input Rows</span>
+      </article>
+      <article class="stat-card green">
+        <div class="stat-icon">✓</div>
+        <strong id="sapTasksStatActionable">0</strong>
+        <span>Actionable Clauses</span>
+      </article>
+      <article class="stat-card blue">
+        <div class="stat-icon">◈</div>
+        <strong id="sapTasksStatRules">0</strong>
+        <span>Generated Rules</span>
+      </article>
+      <article class="stat-card amber">
+        <div class="stat-icon">!</div>
+        <strong id="sapTasksStatWarnings">0</strong>
+        <span>Warnings</span>
+      </article>
+    </section>
+
+    <div class="layout rules-layout">
+      <section class="panel upload-panel" data-step-target="file">
+        <div class="panel-heading">
+          <div>
+            <h2>Input File</h2>
+            <p>Upload SAP-Tasks-input-template.xlsx or a workbook using the same template</p>
+          </div>
+        </div>
+
+        <label class="dropzone" id="sapTasksDropzone" for="sapTasksFileInput">
+          <input id="sapTasksFileInput" type="file" accept=".xlsx">
+          <span class="drop-icon">⇪</span>
+          <strong>Drop Excel file here</strong>
+          <small>or click to browse — .xlsx only</small>
+          <span class="file-name" id="sapTasksFileName">No file selected</span>
+        </label>
+
+        <div class="button-row">
+          <button class="button secondary" id="sapTasksPreviewButton" type="button">Preview SAP Task Rules</button>
+          <button class="button primary" id="sapTasksDownloadButton" data-step-target="download" type="button">Generate & Download</button>
+        </div>
+        <div class="status" id="sapTasksStatusMessage">Ready</div>
+      </section>
+    </div>
+
+    <section class="panel warnings-panel hidden" id="sapTasksWarningsPanel">
+      <div class="panel-heading">
+        <div>
+          <h2>SAP Task Conversion Warnings</h2>
+          <p>Template rows requiring review before or after import</p>
+        </div>
+      </div>
+      <ul id="sapTasksWarningsList" class="warnings-list"></ul>
+    </section>
+
+    <section class="panel results-panel">
+      <div class="panel-heading results-heading">
+        <div>
+          <h2>Generated SAP Task Rules Preview</h2>
+          <p id="sapTasksResultsSubtitle">Upload a file and run Preview SAP Task Rules</p>
+        </div>
+        <div class="filter-pills">
+          <span>SAP Tasks</span>
+          <span>Executable DMN</span>
+          <span>FIRST hit policy</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Type</th>
+              <th>Inputs</th>
+              <th>Outputs</th>
+              <th>Rows</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="sapTasksRulesTable">
+            <tr class="empty-row"><td colspan="6">No SAP Task preview generated yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel json-panel hidden" id="sapTasksJsonPanel">
+      <div class="panel-heading">
+        <div>
+          <h2>SAP Task Rule JSON Preview</h2>
+          <p>Structural check of the generated executable DMN payload</p>
+        </div>
+      </div>
+      <pre id="sapTasksJsonPreview"></pre>
     </section>
     </div>
 
@@ -248,6 +521,8 @@
   </template>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='color.js') }}"></script>
+  <script src="{{ url_for('static', filename='sap_tasks.js') }}"></script>
   <script src="{{ url_for('static', filename='admin.js') }}"></script>
 </body>
 </html>
