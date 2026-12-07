@@ -58,20 +58,23 @@ def parse_output_header(value: str) -> str:
 
 def states_for_condition(text: str) -> List[str]:
     value = clean_text(text).lower()
-    compact = re.sub(r"[^a-z]+", " ", value)
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
-    words = compact.split()
-    states = []
-    if "empty" in words:
-        states.append("null")
-    if "blank" in words:
-        states.append("blank")
-    if "whitespace" in words:
-        states.append("whitespace")
-    if "exists" in words:
-        states.append("exists")
-    return states
+    found = set()
+    for part in re.split(r",|/|\bor\b", value):
+        words = re.sub(r"[^a-z]+", " ", part).split()
+        negated = "not" in words or "non" in words
+        empty_states = {"empty": "null", "blank": "blank", "whitespace": "whitespace"}
+        named_empty = [state for word, state in empty_states.items() if word in words]
+        if "exists" in words:
+            if negated and not named_empty:
+                return []
+            found.add("exists")
+        elif negated and named_empty:
+            found.add("exists")
+        else:
+            found.update(named_empty)
+    return [state for state in ["null", "blank", "whitespace", "exists"] if state in found]
 
 
 def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[SapTaskInputRow], List[dict], List[str]]:

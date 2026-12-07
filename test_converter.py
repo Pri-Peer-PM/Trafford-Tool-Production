@@ -9,7 +9,7 @@ from openpyxl import Workbook, load_workbook
 from app import app
 from color_converter import convert_color_workbook
 from converter import bounded_sheet_rows, convert_workbook
-from sap_tasks_converter import convert_sap_tasks_workbook
+from sap_tasks_converter import convert_sap_tasks_workbook, states_for_condition
 from supabase_client import SupabaseNotConfigured
 
 
@@ -393,6 +393,19 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
         self.assertEqual(rows[0]["results"]["out_sap_task_1"], 'FEEL:"Prep"')
         self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
         self.assertEqual(rows[2]["results"]["out_sap_task_1"], 'FEEL:"Review"')
+
+    def test_condition_states_respect_negation(self):
+        cases = {
+            "empty, blank or whitespace": ["null", "blank", "whitespace"],
+            "EXISTS": ["exists"],
+            "empty or exists": ["null", "exists"],
+            "exists (not empty)": ["exists"],
+            "not empty": ["exists"],
+            "non-blank": ["exists"],
+            "not exists": [],
+        }
+        for text, expected in cases.items():
+            self.assertEqual(states_for_condition(text), expected, text)
 
     def test_values_in_unlabeled_trailing_column_are_rejected(self):
         rows = [list(row) for row in self.rows]
