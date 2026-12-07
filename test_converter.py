@@ -358,6 +358,11 @@ class SapTasksReviewFixTests(unittest.TestCase):
         self.assertEqual(rows[0]["conditions"]["in_site_id"], "FEEL:? = null")
         self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
 
+    def test_negated_empty_is_not_read_as_empty(self):
+        data = workbook_bytes("SAP-Tasks-input-template.xlsx", {(3, 1): "EXISTS (non-empty)"})
+        _, preview = convert_sap_tasks_workbook(data, {})
+        self.assertEqual(preview["rows"][1]["states"], ["exists"])
+
     def test_catchall_is_emitted_last_when_listed_first(self):
         data = workbook_bytes("SAP-Tasks-input-template.xlsx", reorder=[2, 0, 1])
         trf, _ = convert_sap_tasks_workbook(data, {})

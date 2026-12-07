@@ -52,6 +52,7 @@ def parse_output_header(value: str) -> str:
 
 def states_for_condition(text: str) -> List[str]:
     value = clean_text(text).lower()
+    value = re.sub(r"\b(?:non|not)[\s-]*(?:empty|blank|whitespace)\b", " exists ", value)
     compact = re.sub(r"[^a-z]+", " ", value)
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
