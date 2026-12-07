@@ -18,6 +18,8 @@ create index if not exists export_configurations_client_site_idx
 
 alter table public.export_configurations enable row level security;
 
+grant insert on public.export_configurations to anon, authenticated;
+
 drop policy if exists "Allow export configuration inserts" on public.export_configurations;
 
 create policy "Allow export configuration inserts"

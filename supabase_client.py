@@ -40,7 +40,7 @@ def insert_export_configuration(payload):
             "apikey": key,
             "Authorization": "Bearer " + key,
             "Content-Type": "application/json",
-            "Prefer": "return=representation",
+            "Prefer": "return=minimal",
         },
     )
     try:
