@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 from openpyxl import load_workbook
+from openpyxl.worksheet._reader import WorkSheetParser
 
 
 @dataclass
@@ -409,18 +410,32 @@ MAX_TEMPLATE_COLUMNS = 100
 
 
 def read_first_sheet_rows(file_bytes: bytes, max_cols: int, max_rows: int = MAX_TEMPLATE_ROWS) -> List[list]:
+    # Walk only the rows stored in the sheet XML; openpyxl's iter_rows pads every
+    # missing row, which lets a tiny sparse upload force millions of iterations.
     wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
     try:
         ws = wb[wb.sheetnames[0]]
-        ws.reset_dimensions()
         rows: List[list] = []
-        for idx, row in enumerate(ws.iter_rows(min_row=1, max_col=max_cols, values_only=True), 1):
-            values = list(row) + [None] * (max_cols - len(row))
-            if idx > max_rows:
-                if any(value not in (None, "") for value in values):
-                    raise ValueError("The workbook has more than " + str(max_rows) + " rows; split it into smaller files.")
-                continue
-            rows.append(values)
+        with ws._get_source() as src:
+            parser = WorkSheetParser(
+                src,
+                ws._shared_strings,
+                data_only=True,
+                epoch=wb.epoch,
+                date_formats=wb._date_formats,
+                timedelta_formats=wb._timedelta_formats,
+            )
+            for row_idx, cells in parser.parse():
+                if row_idx > max_rows:
+                    if any(cell["value"] not in (None, "") for cell in cells):
+                        raise ValueError("The workbook has more than " + str(max_rows) + " rows; split it into smaller files.")
+                    continue
+                while len(rows) < row_idx:
+                    rows.append([None] * max_cols)
+                values = rows[row_idx - 1]
+                for cell in cells:
+                    if 1 <= cell["column"] <= max_cols:
+                        values[cell["column"] - 1] = cell["value"]
         return rows
     finally:
         wb.close()

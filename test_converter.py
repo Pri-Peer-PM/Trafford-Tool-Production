@@ -1,7 +1,9 @@
 import io
 import json
 import os
+import time
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
@@ -345,8 +347,19 @@ class ColorConverterReviewFixTests(unittest.TestCase):
 
     def test_sparse_far_cell_is_rejected_quickly(self):
         data = workbook_bytes("COLOR-input-template.xlsx", {(1048576, 1): "x"})
-        with self.assertRaises(ValueError):
-            convert_color_workbook(data, {})
+        source = zipfile.ZipFile(io.BytesIO(data))
+        crafted = io.BytesIO()
+        with zipfile.ZipFile(crafted, "w") as target:
+            for item in source.infolist():
+                content = source.read(item.filename)
+                if item.filename == "xl/worksheets/sheet1.xml":
+                    content = content.replace(b'r="1048576"', b'r="50000000"').replace(b'r="A1048576"', b'r="A50000000"')
+                target.writestr(item, content)
+        started = time.monotonic()
+        for payload in (data, crafted.getvalue()):
+            with self.assertRaises(ValueError):
+                convert_color_workbook(payload, {})
+        self.assertLess(time.monotonic() - started, 2)
 
 
 class SapTasksReviewFixTests(unittest.TestCase):
