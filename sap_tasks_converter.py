@@ -53,9 +53,15 @@ def parse_output_header(value: str) -> str:
     return re.sub(r"([A-Za-z])(\d+)$", r"\1 \2", name)
 
 
+def drop_note(match) -> str:
+    if re.search(r"\b(empty|blank|whitespace|exists|except|excluding|other|but|only)\b|\d", match.group(1)):
+        return match.group(0)
+    return " "
+
+
 def states_for_condition(text: str) -> List[str]:
     value = clean_text(text).lower()
-    compact = re.sub(r"[^a-z]+", " ", re.sub(r"\bno\s+value\b", " ", value))
+    compact = re.sub(r"[^a-z]+", " ", re.sub(r"\(([^()]*)\)", drop_note, value))
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     words = compact.split()
