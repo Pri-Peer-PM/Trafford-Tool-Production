@@ -7,13 +7,14 @@ from typing import List, Optional, Tuple
 
 from openpyxl import load_workbook
 
-from converter import action_config, feel_null, feel_string, field_value_expr, make_rule_shell, norm_space, snake_id
+from converter import action_config, bounded_sheet_rows, feel_null, feel_string, field_value_expr, make_rule_shell, norm_space, snake_id
 
 
 EMPTY_INPUT_CONDITION = r'FEEL:? = null or matches(string(?), "^\\s*$")'
 TRIMMED_INPUT = r'upper case(replace(?, "^\\s+|\\s+$", ""))'
 UPPER_INPUT = 'upper case(?)'
 DOUBLE_BACKSLASH = r'\\'
+MAX_COLOR_INPUT_ROWS = 500
 
 
 @dataclass
@@ -29,6 +30,7 @@ class ColorClause:
     values: List[str] = field(default_factory=list)
     prefix: str = ""
     suffix: str = ""
+    exclusions: List[str] = field(default_factory=list)
     actionable: bool = True
     warnings: List[str] = field(default_factory=list)
 
@@ -62,6 +64,12 @@ def book_suffix(book: str) -> str:
     return ""
 
 
+def mark_unparsed(clause: ColorClause, original: str) -> None:
+    clause.mode = "unknown"
+    clause.actionable = False
+    clause.warnings.append("Row " + str(clause.row_number) + ": could not parse color condition: " + original[:140])
+
+
 def parse_condition(clause: ColorClause, text: str) -> None:
     original = clean_text(text)
     core = re.sub(r"\s*\(case-insensitive\)\s*$", "", original, flags=re.I).strip()
@@ -69,18 +77,32 @@ def parse_condition(clause: ColorClause, text: str) -> None:
 
     contains_equals = re.match(r"^contains\s+(.+?)\s+or\s+equals\s+(.+)$", core, re.I)
     if contains_equals:
+        values = [clean_text(contains_equals.group(1)).strip("."), clean_text(contains_equals.group(2)).strip(".")]
+        if not all(values):
+            mark_unparsed(clause, original)
+            return
         clause.mode = "contains_or_equals"
-        clause.values = [clean_text(contains_equals.group(1)), clean_text(contains_equals.group(2))]
+        clause.values = values
         return
 
     prefix_match = re.match(r"^starts\s+with\s+(.+?)\s+and\s+ends\s+with\s+(.+)$", core, re.I)
     if prefix_match:
+        exclusions = []
+        parts = []
+        for part in prefix_match.groups():
+            for excluded in re.findall(r"\(\s*excluding\s+([^)]*)\)", part, flags=re.I):
+                exclusions.extend(value.upper() for value in split_value_list(excluded))
+            parts.append(clean_text(re.sub(r"\s*\(\s*excluding[^)]*\)", "", part, flags=re.I)).upper().strip("."))
+        prefix, condition_suffix = parts
+        if not prefix or not condition_suffix or "(" in prefix + condition_suffix:
+            mark_unparsed(clause, original)
+            return
         clause.mode = "prefix_suffix"
-        prefix = re.sub(r"\s*\(excluding[^)]*\)", "", prefix_match.group(1), flags=re.I)
-        clause.prefix = clean_text(prefix).upper()
-        clause.suffix = clean_text(prefix_match.group(2)).upper().strip(".")[-1:]
+        clause.prefix = prefix
+        clause.suffix = condition_suffix
+        clause.exclusions = exclusions
         suffix = book_suffix(clause.output_book_text)
-        if suffix and clause.suffix and suffix != clause.suffix:
+        if suffix and suffix != clause.suffix:
             clause.warnings.append(
                 "Row " + str(clause.row_number) + ": condition ends with " + clause.suffix + " but the output book is " + clause.output_book_text + "; using " + suffix + "."
             )
@@ -88,35 +110,48 @@ def parse_condition(clause: ColorClause, text: str) -> None:
         return
 
     if lower.startswith("equals "):
-        clause.mode = "equals"
         clause.values = split_value_list(core[7:])
+        if not clause.values:
+            mark_unparsed(clause, original)
+            return
+        clause.mode = "equals"
         return
 
     if lower.startswith("contains"):
+        clause.values = split_value_list(core[len("contains"):])
+        if not clause.values:
+            mark_unparsed(clause, original)
+            return
         clause.mode = "contains"
-        body = clean_text(core[len("contains"):])
-        clause.values = split_value_list(body)
         return
 
-    clause.mode = "unknown"
-    clause.actionable = False
-    clause.warnings.append("Row " + str(clause.row_number) + ": could not parse color condition: " + original[:140])
+    mark_unparsed(clause, original)
 
 
 def parse_color_workbook(file_bytes: bytes) -> Tuple[List[ColorClause], List[dict], List[str]]:
-    wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
-    ws = wb[wb.sheetnames[0]]
-    headers = [clean_text(ws.cell(1, col).value) for col in range(1, 6)]
-    if len(headers) < 5 or not headers[0].lower().startswith("input :") or not headers[3].lower().startswith("output :"):
+    wb = load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
+    try:
+        ws = wb[wb.sheetnames[0]]
+        return parse_color_sheet(bounded_sheet_rows(ws, "Color Tools", max_col=5))
+    finally:
+        wb.close()
+
+
+def parse_color_sheet(sheet_rows) -> Tuple[List[ColorClause], List[dict], List[str]]:
+    header_row = next(sheet_rows, ())
+    headers = [clean_text(value) for value in header_row] + [""] * (5 - len(header_row))
+    if not headers[0].lower().startswith("input :") or not headers[3].lower().startswith("output :"):
         raise ValueError("The Color Tools workbook must use the COLOR TEMPLATE input/output column layout.")
 
     clauses: List[ColorClause] = []
     row_summaries: List[dict] = []
     warnings: List[str] = []
-    for row_idx in range(2, ws.max_row + 1):
-        values = [clean_text(ws.cell(row_idx, col).value) for col in range(1, 6)]
+    for row_idx, raw_values in enumerate(sheet_rows, 2):
+        values = [clean_text(value) for value in raw_values] + [""] * (5 - len(raw_values))
         if not any(values):
             continue
+        if len(clauses) >= MAX_COLOR_INPUT_ROWS:
+            raise ValueError("The Color Tools workbook can contain at most " + str(MAX_COLOR_INPUT_ROWS) + " input rows.")
         clause = ColorClause(row_idx, *values)
         active = []
         if not is_any_value(clause.color_input) and not is_empty_value(clause.color_input):
@@ -201,9 +236,8 @@ def condition_for_clause(clause: ColorClause) -> str:
     if clause.mode == "prefix_suffix" and clause.prefix and clause.suffix:
         pattern = "^" + regex_literal(clause.prefix) + ".*" + regex_literal(clause.suffix) + "$"
         condition = matcher(TRIMMED_INPUT, pattern)
-        if clause.prefix == "P":
-            condition += " and not(" + matcher(TRIMMED_INPUT, "^PANTONE.*") + ")"
-            condition += " and not(" + matcher(TRIMMED_INPUT, "^PMS.*") + ")"
+        for excluded in clause.exclusions:
+            condition += " and not(" + matcher(TRIMMED_INPUT, "^" + regex_literal(excluded) + ".*") + ")"
         return "FEEL:? != null and " + condition
     return "-"
 
@@ -232,13 +266,18 @@ def output_kind(clause: ColorClause) -> str:
     return "constant"
 
 
+def trimmed_upper_expression(field: str) -> str:
+    value = field_value_expr(field)
+    return 'upper case(replace(' + value + ', "^' + DOUBLE_BACKSLASH + 's+|' + DOUBLE_BACKSLASH + 's+$", ""))'
+
+
 def pantone_expression(field: str, prefix: str, suffix: str) -> str:
     prefix_regex = regex_literal(prefix)
     suffix_regex = regex_literal(suffix)
     return (
-        'FEEL:"P " + replace(replace(upper case('
-        + field_value_expr(field)
-        + '), "^'
+        'FEEL:"P " + replace(replace('
+        + trimmed_upper_expression(field)
+        + ', "^'
         + prefix_regex
         + DOUBLE_BACKSLASH
         + 's*", ""), "'
@@ -252,8 +291,7 @@ def pantone_expression(field: str, prefix: str, suffix: str) -> str:
 
 
 def cmyk_expression(field: str) -> str:
-    value = field_value_expr(field)
-    trimmed = 'upper case(replace(' + value + ', "^' + DOUBLE_BACKSLASH + 's+|' + DOUBLE_BACKSLASH + 's+$", ""))'
+    trimmed = trimmed_upper_expression(field)
     return (
         'FEEL:if matches(' + trimmed + ', "^C$") then "CYAN" else if matches(' + trimmed + ', "^M$") then "MAGENTA" else if matches(' + trimmed + ', "^Y$") then "YELLOW" else "BLACK"'
     )
@@ -367,14 +405,20 @@ def build_color_rule(clauses: List[ColorClause], options: dict, stamp: datetime,
 
     rows = []
     rule_rows = []
-    usable = [clause for clause in clauses if clause.actionable]
-    for idx, clause in enumerate(usable, 1):
+    usable = []
+    for clause in clauses:
+        if not clause.actionable:
+            continue
+        conditions = input_conditions_for_clause(clause, input_ids)
+        usable.append((clause, conditions))
+    usable.sort(key=lambda item: all(value == "-" for value in item[1].values()))
+    for idx, (clause, conditions) in enumerate(usable, 1):
         results = {
             name_id: result_expression(clause, slot),
             book_id: book_expression(clause),
             "out_action_taken": feel_string(action_text(clause, slot)),
         }
-        rows.append({"id": "c" + str(idx), "conditions": input_conditions_for_clause(clause, input_ids), "results": results})
+        rows.append({"id": "c" + str(idx), "conditions": conditions, "results": results})
         human_name = human_output_name(clause, slot)
         human_book = clean_text(clause.output_book_text)
         rule_rows.append(
@@ -451,7 +495,7 @@ def convert_color_workbook(file_bytes: bytes, raw_options: Optional[dict] = None
         "ruleCount": len(rules),
         "inputRows": len(input_rows),
         "actionableClauses": len(actionable),
-        "skippedRows": 0,
+        "skippedRows": len(clauses) - len(actionable),
         "warningCount": len(warnings),
         "warnings": warnings,
         "rows": input_rows,

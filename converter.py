@@ -99,6 +99,15 @@ OUTPUT_PATHS = {
 SKIP_PATTERN = re.compile(r"^\s*no\s+(?:rule|action)\s+required\s*$", re.I)
 
 
+MAX_UPLOAD_SHEET_ROWS = 5000
+
+
+def bounded_sheet_rows(ws, label: str, **kwargs):
+    if ws.max_row is not None and ws.max_row > MAX_UPLOAD_SHEET_ROWS:
+        raise ValueError("The " + label + " workbook can span at most " + str(MAX_UPLOAD_SHEET_ROWS) + " rows; remove unused rows below the data.")
+    return ws.iter_rows(max_row=MAX_UPLOAD_SHEET_ROWS, values_only=True, **kwargs)
+
+
 def norm_space(value) -> str:
     if value is None:
         return ""

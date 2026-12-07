@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from converter import (
     action_config,
     blank_condition,
+    bounded_sheet_rows,
     exists_condition,
     feel_null,
     feel_string,
@@ -18,6 +19,10 @@ from converter import (
     snake_id,
     whitespace_condition,
 )
+
+
+MAX_SAP_INPUT_ROWS = 500
+MAX_SAP_OUTPUT_COLUMNS = 100
 
 
 @dataclass
@@ -56,38 +61,52 @@ def states_for_condition(text: str) -> List[str]:
     compact = re.sub(r"[^a-z]+", " ", value)
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
-    if value == "exists" or "exists" in compact.split():
-        return ["exists"]
-    has_empty = "empty" in compact.split()
-    has_blank = "blank" in compact.split()
-    has_whitespace = "whitespace" in compact.split()
+    words = compact.split()
     states = []
-    if has_empty:
+    if "empty" in words:
         states.append("null")
-    if has_blank:
+    if "blank" in words:
         states.append("blank")
-    if has_whitespace:
+    if "whitespace" in words:
         states.append("whitespace")
+    if "exists" in words:
+        states.append("exists")
     return states
 
 
 def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[SapTaskInputRow], List[dict], List[str]]:
-    wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
-    ws = wb[wb.sheetnames[0]]
-    if ws.max_column < 2:
-        raise ValueError("The SAP Tasks workbook must contain one input column and at least one output column.")
+    wb = load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
+    try:
+        ws = wb[wb.sheetnames[0]]
+        header = list(next(bounded_sheet_rows(ws, "SAP Tasks"), ()))
+        while header and clean_text(header[-1]) == "":
+            header.pop()
+        if len(header) < 2:
+            raise ValueError("The SAP Tasks workbook must contain one input column and at least one output column.")
+        if len(header) - 1 > MAX_SAP_OUTPUT_COLUMNS:
+            raise ValueError("The SAP Tasks workbook can contain at most " + str(MAX_SAP_OUTPUT_COLUMNS) + " output columns.")
+        sheet_rows = bounded_sheet_rows(ws, "SAP Tasks", min_row=2, max_col=len(header))
+        return parse_sap_tasks_rows(header, sheet_rows)
+    finally:
+        wb.close()
 
-    input_field = parse_input_header(ws.cell(1, 1).value)
-    output_fields = [parse_output_header(ws.cell(1, col).value) for col in range(2, ws.max_column + 1)]
+
+def parse_sap_tasks_rows(header: List, sheet_rows) -> Tuple[str, List[str], List[SapTaskInputRow], List[dict], List[str]]:
+    input_field = parse_input_header(header[0])
+    output_fields = [parse_output_header(value) for value in header[1:]]
+    column_count = len(header)
     rows: List[SapTaskInputRow] = []
     row_summaries: List[dict] = []
     warnings: List[str] = []
 
-    for row_idx in range(2, ws.max_row + 1):
-        condition_text = clean_text(ws.cell(row_idx, 1).value)
-        values = [norm_space(ws.cell(row_idx, col).value) for col in range(2, ws.max_column + 1)]
+    for row_idx, raw_values in enumerate(sheet_rows, 2):
+        raw_values = list(raw_values) + [None] * (column_count - len(raw_values))
+        condition_text = clean_text(raw_values[0])
+        values = [norm_space(value) for value in raw_values[1:column_count]]
         if not condition_text and not any(values):
             continue
+        if len(rows) >= MAX_SAP_INPUT_ROWS:
+            raise ValueError("The SAP Tasks workbook can contain at most " + str(MAX_SAP_INPUT_ROWS) + " input rows.")
         outputs = dict(zip(output_fields, values))
         row = SapTaskInputRow(row_idx, condition_text, outputs)
         row.states = states_for_condition(condition_text)
@@ -192,31 +211,32 @@ def build_sap_tasks_rule(input_field: str, output_fields: List[str], input_rows:
         }
         return "When " + phrases.get(state, state_label(input_field, state))
 
-    for input_row in usable_rows:
-        for state in input_row.states:
-            results = {}
-            human_outputs = []
-            for name in output_fields:
-                value = input_row.outputs.get(name, "")
-                results[output_ids[name]] = result_value(value)
-                human_outputs.append(value if value else "null")
-            action = action_text(input_field, state, input_row.outputs)
-            results["out_action_taken"] = feel_string(action)
-            rows.append({"id": "c" + str(row_index), "conditions": {input_id: condition_for_state(state)}, "results": results})
-            material = billable_value(input_row.outputs)
-            row_count_text = str(task_count) + " SAP tasks"
-            if material:
-                row_count_text += " and billable material " + material
-            elif billable_count:
-                row_count_text += " and " + str(billable_count) + " billable material" + ("s" if billable_count != 1 else "")
-            rule_rows.append(
-                {
-                    "inputs": [state_label(input_field, state)],
-                    "outputs": human_outputs,
-                    "description": row_condition_text(state) + ", assign the standard set of " + row_count_text,
-                }
-            )
-            row_index += 1
+    expanded = [(input_row, state) for input_row in usable_rows for state in input_row.states]
+    expanded.sort(key=lambda item: item[1] == "catchall")
+    for input_row, state in expanded:
+        results = {}
+        human_outputs = []
+        for name in output_fields:
+            value = input_row.outputs.get(name, "")
+            results[output_ids[name]] = result_value(value)
+            human_outputs.append(value if value else "null")
+        action = action_text(input_field, state, input_row.outputs)
+        results["out_action_taken"] = feel_string(action)
+        rows.append({"id": "c" + str(row_index), "conditions": {input_id: condition_for_state(state)}, "results": results})
+        material = billable_value(input_row.outputs)
+        row_count_text = str(task_count) + " SAP tasks"
+        if material:
+            row_count_text += " and billable material " + material
+        elif billable_count:
+            row_count_text += " and " + str(billable_count) + " billable material" + ("s" if billable_count != 1 else "")
+        rule_rows.append(
+            {
+                "inputs": [state_label(input_field, state)],
+                "outputs": human_outputs,
+                "description": row_condition_text(state) + ", assign the standard set of " + row_count_text,
+            }
+        )
+        row_index += 1
 
     output_lines = ["- " + name + ": " + (usable_rows[0].outputs.get(name, "") or "null") for name in output_fields]
     description = (
