@@ -29,6 +29,7 @@ const EXPORT_CONFIG_FIELDS = [
 ];
 const EXPORT_CONFIG_SAVED_KEY = 'traffordTool.exportConfig.saved';
 const EXPORT_CONFIG_DRAFT_KEY = 'traffordTool.exportConfig.draft';
+const STATUS_DRAFT_MIGRATION_KEY = 'traffordTool.exportConfig.statusDraftMigration';
 const AUTH_SESSION_KEY = 'traffordTool.supabaseAuthSession';
 const configAuthEmail = document.getElementById('configAuthEmail');
 const configAuthPassword = document.getElementById('configAuthPassword');
@@ -170,6 +171,24 @@ function applyStoredConfig(payload) {
     if (payload && Object.prototype.hasOwnProperty.call(payload, field)) {
       configField(field).value = String(payload[field] == null ? '' : payload[field]);
     }
+  }
+}
+
+
+function migrateStoredStatusesToDraft() {
+  try {
+    if (localStorage.getItem(STATUS_DRAFT_MIGRATION_KEY)) return;
+    [EXPORT_CONFIG_SAVED_KEY, EXPORT_CONFIG_DRAFT_KEY].forEach((key) => {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const config = JSON.parse(raw);
+      if (config && config.status === 'approved') {
+        config.status = 'draft';
+        localStorage.setItem(key, JSON.stringify(config));
+      }
+    });
+    localStorage.setItem(STATUS_DRAFT_MIGRATION_KEY, 'done');
+  } catch (error) {
   }
 }
 
@@ -542,6 +561,7 @@ function escapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 
+migrateStoredStatusesToDraft();
 restoreStoredConfiguration();
 initializeConfigurationAuth();
 

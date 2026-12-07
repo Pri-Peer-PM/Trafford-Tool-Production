@@ -500,7 +500,7 @@ def make_rule_shell(rule_id: str, name: str, description: str, options: dict, st
     return {
         "ruleId": rule_id,
         "version": "1",
-        "status": options.get("status") or "approved",
+        "status": options.get("status") or "draft",
         "details": {
             "name": name,
             "category": "ai_generated",
@@ -738,7 +738,7 @@ def normalize_options(options: dict) -> dict:
         "site_name": site_name,
         "exported_by": exported_by,
         "rule_prefix": norm_space(options.get("rule_prefix")) or "TEST",
-        "status": norm_space(options.get("status")) or "approved",
+        "status": norm_space(options.get("status")) or "draft",
     }
 
 

@@ -185,6 +185,8 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertIn("validAccessToken", javascript)
         self.assertIn("supabaseAuthRequest", javascript)
         self.assertIn('id="configSignInButton"', html)
+        self.assertIn('data-import-default="draft"', html)
+        self.assertIn("STATUS_DRAFT_MIGRATION_KEY", javascript)
 
 
 if __name__ == "__main__":
