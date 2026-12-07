@@ -11,6 +11,152 @@ from sap_tasks_converter import convert_sap_tasks_workbook
 from supabase_client import SupabaseNotConfigured
 
 
+def workbook_bytes(rows):
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    for row in rows:
+        ws.append(row)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def template_rows(path):
+    from openpyxl import load_workbook
+
+    ws = load_workbook(path).active
+    return [list(row) for row in ws.iter_rows(values_only=True)]
+
+
+def last_color_rule_rows(trf):
+    return trf["rules"][-1]["actions"][0]["config"]["decisionTable"]["rows"]
+
+
+class ColorConverterReviewFixTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = template_rows("COLOR-input-template.xlsx")
+
+    def convert(self):
+        return convert_color_workbook(workbook_bytes(self.rows), {}, color_count=1)
+
+    def test_condition_without_operand_is_skipped_not_wildcard(self):
+        self.rows[1][0] = "contains"
+        trf, preview = self.convert()
+        self.assertEqual(preview["actionableClauses"], 8)
+        self.assertTrue(any("Row 2" in warning for warning in preview["warnings"]))
+        rows = last_color_rule_rows(trf)
+        self.assertNotEqual(rows[0]["results"]["out_color_name1"], 'FEEL:"CYAN"')
+        wildcard_rows = [row for row in rows if all(value == "-" for value in row["conditions"].values())]
+        self.assertEqual(len(wildcard_rows), 1)
+        self.assertEqual(wildcard_rows[0]["results"]["out_color_name1"], "FEEL:null")
+
+    def test_equals_and_prefix_without_operands_are_skipped(self):
+        self.rows[2][0] = "equals"
+        self.rows[6][0] = "starts with P and ends with"
+        _, preview = self.convert()
+        self.assertEqual(preview["actionableClauses"], 7)
+        self.assertEqual(preview["warningCount"], 2)
+
+    def test_catchall_row_is_emitted_last(self):
+        self.rows = [self.rows[0], self.rows[-1]] + self.rows[1:-1]
+        trf, _ = self.convert()
+        rows = last_color_rule_rows(trf)
+        self.assertIn("CYAN", rows[0]["conditions"]["in_color01"])
+        self.assertTrue(all(value == "-" for value in rows[-1]["conditions"].values()))
+        self.assertEqual(rows[-1]["results"]["out_color_name1"], "FEEL:null")
+        self.assertEqual([row["id"] for row in rows], ["c" + str(idx) for idx in range(1, len(rows) + 1)])
+        rule_rows = trf["rules"][-1]["actions"][0]["config"]["ruleTable"]["rowValues"]
+        self.assertEqual(rule_rows[-1]["outputs"], ["null", "null"])
+
+    def test_pantone_extraction_trims_before_removing_markers(self):
+        trf, _ = self.convert()
+        result = last_color_rule_rows(trf)[5]["results"]["out_color_name1"]
+        trimmed = 'upper case(replace('
+        self.assertTrue(result.startswith('FEEL:"P " + replace(replace(' + trimmed))
+        self.assertIn('"^\\\\s+|\\\\s+$", "")), "^P\\\\s*", "")', result)
+
+    def test_prefix_rule_has_no_implicit_exclusions(self):
+        trf, _ = self.convert()
+        condition = last_color_rule_rows(trf)[5]["conditions"]["in_color01"]
+        self.assertNotIn("PANTONE", condition)
+        self.assertNotIn("PMS", condition)
+
+    def test_explicit_prefix_exclusions_are_compiled(self):
+        self.rows[6][0] = "starts with P (excluding PANTONE, PMS) and ends with C (case-insensitive)"
+        trf, preview = self.convert()
+        self.assertEqual(preview["warningCount"], 0)
+        condition = last_color_rule_rows(trf)[5]["conditions"]["in_color01"]
+        self.assertIn('not(matches(upper case(replace(?, "^\\\\s+|\\\\s+$", "")), "^PANTONE.*"))', condition)
+        self.assertIn('"^PMS.*"', condition)
+
+    def test_multi_character_suffix_is_preserved(self):
+        self.rows[6][0] = "starts with P and ends with 2X (case-insensitive)"
+        self.rows[6][4] = "EXAMPLE BOOK"
+        trf, _ = self.convert()
+        row = last_color_rule_rows(trf)[5]
+        self.assertIn('"^P.*2X$"', row["conditions"]["in_color01"])
+        self.assertIn('"\\\\s*2X$", "") + " 2X"', row["results"]["out_color_name1"])
+
+    def test_sparse_worksheet_rows_are_bounded(self):
+        from color_converter import MAX_WORKBOOK_ROWS
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        for row in self.rows:
+            ws.append(row)
+        ws.cell(1000000, 1, "contains RED")
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        _, preview = convert_color_workbook(buffer.getvalue(), {}, color_count=1)
+        self.assertEqual(preview["inputRows"], 9)
+        self.assertIn("Only the first " + str(MAX_WORKBOOK_ROWS) + " worksheet rows were read.", preview["warnings"])
+
+
+class SapTasksConverterReviewFixTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = template_rows("SAP-Tasks-input-template.xlsx")
+
+    def convert(self):
+        return convert_sap_tasks_workbook(workbook_bytes(self.rows), {})
+
+    def conditions(self, trf):
+        rows = trf["rules"][0]["actions"][0]["config"]["decisionTable"]["rows"]
+        return [row["conditions"]["in_site_id"] for row in rows]
+
+    def test_empty_or_exists_keeps_both_states(self):
+        self.rows = [self.rows[0], ["empty or exists"] + self.rows[1][1:], ["any other value"] + ["Review"] * 13]
+        trf, preview = self.convert()
+        self.assertEqual(preview["actionableClauses"], 3)
+        self.assertEqual(self.conditions(trf), ["FEEL:? = null", 'FEEL:? != null and not(matches(?, "^\\\\s*$"))', "-"])
+
+    def test_catchall_row_is_emitted_last(self):
+        self.rows = [self.rows[0], self.rows[3], self.rows[1], self.rows[2]]
+        trf, _ = self.convert()
+        conditions = self.conditions(trf)
+        self.assertEqual(conditions[0], "FEEL:? = null")
+        self.assertEqual(conditions[-1], "-")
+        rule_rows = trf["rules"][0]["actions"][0]["config"]["ruleTable"]["rowValues"]
+        self.assertEqual(rule_rows[-1]["inputs"], ["any value"])
+
+    def test_trailing_empty_header_columns_are_ignored(self):
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        for row in self.rows:
+            ws.append(row)
+        ws.cell(1, 16000).number_format = "0.00"
+        ws.cell(1000000, 1, "EXISTS")
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        trf, preview = convert_sap_tasks_workbook(buffer.getvalue(), {})
+        self.assertEqual(preview["inputRows"], 3)
+        self.assertEqual(len(trf["rules"][0]["actions"][0]["config"]["decisionTable"]["outputs"]), 14)
+
+
 class ConverterSmokeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
