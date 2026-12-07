@@ -59,18 +59,21 @@ def states_for_condition(text: str) -> List[str]:
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     words = compact.split()
-    if any(word in {"not", "non", "no", "without", "except"} for word in words):
-        return []
+    keywords = {"empty": "null", "blank": "blank", "whitespace": "whitespace", "exists": "exists"}
+    negations = {"not", "non", "no", "without", "except"}
     states = []
-    if "empty" in words:
-        states.append("null")
-    if "blank" in words:
-        states.append("blank")
-    if "whitespace" in words:
-        states.append("whitespace")
-    if "exists" in words:
-        states.append("exists")
-    return states
+    for idx, word in enumerate(words):
+        state = keywords.get(word)
+        if not state or state in states:
+            continue
+        previous = idx - 1
+        while previous >= 0 and words[previous] in {"is", "are", "be"}:
+            previous -= 1
+        if previous >= 0 and words[previous] in negations:
+            continue
+        states.append(state)
+    order = list(keywords.values())
+    return sorted(states, key=order.index)
 
 
 def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[SapTaskInputRow], List[dict], List[str]]:
