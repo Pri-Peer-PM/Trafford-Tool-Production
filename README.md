@@ -62,7 +62,7 @@ The app exposes a Flask WSGI `app` in `app.py`, so Vercel can deploy it directly
 
 ## Supabase configuration saving
 
-The Export Configuration panel includes a Save Configuration button. Each click appends a new history row to Supabase; existing rows are not overwritten. Saves are tagged as `development`, `preview`, or `production` using `APP_ENV`/`VERCEL_ENV`, with local use defaulting to `development`.
+The Export Configuration panel includes a Save Configuration button. Each click appends a new history row to Supabase; existing rows are not overwritten. Saves are tagged as `development`, `preview`, or `production` using `APP_ENV`/`VERCEL_ENV`, with local use defaulting to `development`. The browser restores the last imported or saved configuration on refresh; Supabase currently stores append-only history and does not provide cross-device read-back.
 
 1. Open the Supabase SQL editor for your project.
 2. Run the files in `supabase/migrations/` in numeric order.

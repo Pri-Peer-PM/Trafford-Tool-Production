@@ -18,6 +18,18 @@ const importConfigButton = document.getElementById('importConfigButton');
 const configImportInput = document.getElementById('configImportInput');
 const importConfigStatus = document.getElementById('importConfigStatus');
 
+const EXPORT_CONFIG_FIELDS = [
+  'client_name',
+  'client_key',
+  'site_code',
+  'site_name',
+  'rule_prefix',
+  'status',
+  'exported_by'
+];
+const EXPORT_CONFIG_SAVED_KEY = 'traffordTool.exportConfig.saved';
+const EXPORT_CONFIG_DRAFT_KEY = 'traffordTool.exportConfig.draft';
+
 function setStatus(text, type = '') {
   statusMessage.textContent = text;
   statusMessage.className = 'status ' + type;
@@ -121,6 +133,52 @@ function exportConfigPayload() {
   return Object.fromEntries(new FormData(document.getElementById('configForm')).entries());
 }
 
+
+function readStoredConfig(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function writeStoredConfig(key, payload) {
+  try {
+    localStorage.setItem(key, JSON.stringify(payload));
+  } catch (error) {
+  }
+}
+
+function removeStoredConfig(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch (error) {
+  }
+}
+
+function applyStoredConfig(payload) {
+  for (const field of EXPORT_CONFIG_FIELDS) {
+    if (payload && Object.prototype.hasOwnProperty.call(payload, field)) {
+      configField(field).value = String(payload[field] == null ? '' : payload[field]);
+    }
+  }
+}
+
+function restoreStoredConfiguration() {
+  const draft = readStoredConfig(EXPORT_CONFIG_DRAFT_KEY);
+  const saved = readStoredConfig(EXPORT_CONFIG_SAVED_KEY);
+  const stored = draft || saved;
+  if (!stored) return;
+  applyStoredConfig(stored);
+  if (draft) {
+    setImportStatus('Unsaved imported configuration restored.');
+    setSaveStatus('Not saved yet');
+  } else {
+    setSaveStatus('Last saved configuration restored.', 'success');
+  }
+}
+
 function setSaveStatus(text, type = '') {
   saveStatus.textContent = text;
   saveStatus.className = 'save-status ' + type;
@@ -174,6 +232,7 @@ async function importConfiguration(file) {
     configField('status').value = importDefault('status');
     configField('exported_by').value = importDefault('exported_by');
 
+    writeStoredConfig(EXPORT_CONFIG_DRAFT_KEY, exportConfigPayload());
     const extra = clients.length > 1 || sites.length > 1 ? ' First client/site entry used.' : '';
     setImportStatus('Imported ' + clientName + ' / ' + siteName + '.' + extra, 'success');
     setSaveStatus('Not saved yet');
@@ -200,6 +259,8 @@ async function saveConfiguration() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Configuration save failed');
+    writeStoredConfig(EXPORT_CONFIG_SAVED_KEY, payload);
+    removeStoredConfig(EXPORT_CONFIG_DRAFT_KEY);
     setSaveStatus('Saved to Supabase.', 'success');
     setStatus('Export configuration saved to Supabase.', 'success');
   } catch (error) {
@@ -268,6 +329,8 @@ function escapeHtml(value) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#039;');
 }
+
+restoreStoredConfiguration();
 
 importConfigButton.addEventListener('click', () => configImportInput.click());
 configImportInput.addEventListener('change', async event => {

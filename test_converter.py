@@ -139,6 +139,8 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertIn("data.clientNames", javascript)
         self.assertIn("data.siteNames", javascript)
         self.assertIn("entriesFromConfigObject", javascript)
+        self.assertIn("EXPORT_CONFIG_SAVED_KEY", javascript)
+        self.assertIn("restoreStoredConfiguration", javascript)
 
 
 if __name__ == "__main__":
