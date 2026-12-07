@@ -91,13 +91,13 @@ class ColorConverterTests(unittest.TestCase):
 
     def test_generates_ten_consistent_color_rules(self):
         self.assertEqual(self.preview["ruleCount"], 10)
-        self.assertEqual(self.preview["inputRows"], 9)
-        self.assertEqual(self.preview["actionableClauses"], 9)
+        self.assertEqual(self.preview["inputRows"], 66)
+        self.assertEqual(self.preview["actionableClauses"], 66)
         self.assertEqual(self.preview["warningCount"], 0)
         self.assertEqual(len(self.trf["rules"]), 10)
         for rule in self.trf["rules"]:
             table = rule["actions"][0]["config"]["decisionTable"]
-            self.assertEqual(len(table["rows"]), 9)
+            self.assertEqual(len(table["rows"]), 66)
         names = [rule["details"]["name"] for rule in self.trf["rules"]]
         self.assertEqual(names[0], "TEST Color10")
         self.assertEqual(names[-1], "TEST Color01")
@@ -117,6 +117,8 @@ class ColorConverterTests(unittest.TestCase):
         rows = last_cfg["decisionTable"]["rows"]
         self.assertIn("CYAN", rows[0]["conditions"]["in_color01"])
         self.assertEqual(rows[0]["results"]["out_color_name1"], 'FEEL:"CYAN"')
+        self.assertIn("^(C|M|Y|K)$", rows[-2]["conditions"]["in_spot_color1"])
+        self.assertIn('then "CYAN"', rows[-2]["results"]["out_color_name1"])
         self.assertEqual(rows[-1]["results"]["out_color_name1"], "FEEL:null")
         self.assertEqual(rows[-1]["results"]["out_color_book1"], "FEEL:null")
 
@@ -151,7 +153,7 @@ class ColorConverterTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
         self.assertEqual(payload["ruleCount"], 10)
-        self.assertEqual(payload["inputRows"], 9)
+        self.assertEqual(payload["inputRows"], 66)
 
         page = client.get("/")
         self.assertEqual(page.status_code, 200)
