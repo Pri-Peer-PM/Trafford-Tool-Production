@@ -8,7 +8,7 @@ from openpyxl import load_workbook
 
 MAX_WORKBOOK_ROWS = 2000
 MAX_WORKBOOK_COLUMNS = 100
-NEGATIONS = {"not", "non", "no", "t"}
+NEGATIONS = {"not", "non", "t"}
 
 
 from converter import (

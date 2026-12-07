@@ -164,6 +164,7 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
         self.assertEqual(states_for_condition("exists and is not blank"), ["exists"])
         self.assertEqual(states_for_condition("exists and isn't empty"), ["exists"])
         self.assertEqual(states_for_condition("non-empty"), [])
+        self.assertEqual(states_for_condition("Site No. exists"), ["exists"])
         self.assertEqual(states_for_condition("empty, blank or whitespace"), ["null", "blank", "whitespace"])
 
     def test_catchall_row_is_emitted_last(self):
