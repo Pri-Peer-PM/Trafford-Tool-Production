@@ -3,7 +3,6 @@ const dropzone = document.getElementById('dropzone');
 const fileName = document.getElementById('fileName');
 const previewButton = document.getElementById('previewButton');
 const downloadButton = document.getElementById('downloadButton');
-const downloadTopButton = document.getElementById('downloadTopButton');
 const sampleButton = document.getElementById('sampleButton');
 const statusMessage = document.getElementById('statusMessage');
 const warningsPanel = document.getElementById('warningsPanel');
@@ -32,8 +31,12 @@ const EXPORT_CONFIG_DRAFT_KEY = 'traffordTool.exportConfig.draft';
 const STATUS_DRAFT_MIGRATION_KEY = 'traffordTool.exportConfig.statusDraftMigration';
 const AUTH_SESSION_KEY = 'traffordTool.supabaseAuthSession';
 const rulesNavLink = document.getElementById('rulesNavLink');
+const colorNavLink = document.getElementById('colorNavLink');
+const sapTasksNavLink = document.getElementById('sapTasksNavLink');
 const settingsNavLink = document.getElementById('settingsNavLink');
 const rulesView = document.getElementById('rulesView');
+const colorView = document.getElementById('colorView');
+const sapTasksView = document.getElementById('sapTasksView');
 const settingsView = document.getElementById('settingsView');
 const configAuthEmail = document.getElementById('configAuthEmail');
 const configAuthPassword = document.getElementById('configAuthPassword');
@@ -283,15 +286,43 @@ async function importConfiguration(file) {
 
 function setActiveView(view) {
   const showSettings = view === 'settings';
+  const showColor = view === 'color';
+  const showSapTasks = view === 'sap-tasks';
   passwordResetPanel.hidden = true;
-  rulesView.hidden = showSettings;
+  rulesView.hidden = showSettings || showColor || showSapTasks;
+  colorView.hidden = !showColor;
+  sapTasksView.hidden = !showSapTasks;
   settingsView.hidden = !showSettings;
-  rulesNavLink.classList.toggle('active', !showSettings);
+  rulesNavLink.classList.toggle('active', !showSettings && !showColor && !showSapTasks);
+  colorNavLink.classList.toggle('active', showColor);
+  sapTasksNavLink.classList.toggle('active', showSapTasks);
   settingsNavLink.classList.toggle('active', showSettings);
-  const url = showSettings ? window.location.pathname + '#settings' : window.location.pathname;
+  const url = showSettings ? window.location.pathname + '#settings' : showColor ? window.location.pathname + '#color' : showSapTasks ? window.location.pathname + '#sap-tasks' : window.location.pathname;
   window.history.replaceState(null, '', url);
 }
 
+
+
+function bindWorkflowStepHighlights() {
+  document.querySelectorAll('[data-workflow-step]').forEach(step => {
+    const key = step.dataset.workflowStep;
+    const root = step.closest('#rulesView, #colorView, #sapTasksView') || document;
+    const target = root.querySelector('[data-step-target="' + key + '"]');
+    if (!target) return;
+    const activate = () => {
+      step.classList.add('is-active');
+      target.classList.add('step-highlight-' + key);
+    };
+    const deactivate = () => {
+      step.classList.remove('is-active');
+      target.classList.remove('step-highlight-' + key);
+    };
+    step.addEventListener('mouseenter', activate);
+    step.addEventListener('mouseleave', deactivate);
+    step.addEventListener('focus', activate);
+    step.addEventListener('blur', deactivate);
+  });
+}
 
 function consumeRecoveryToken() {
   if (!window.location.hash.includes('access_token=')) return null;
@@ -305,8 +336,12 @@ function consumeRecoveryToken() {
 function showPasswordResetPanel() {
   passwordResetPanel.hidden = false;
   rulesView.hidden = true;
+  colorView.hidden = true;
+  sapTasksView.hidden = true;
   settingsView.hidden = true;
   rulesNavLink.classList.remove('active');
+  colorNavLink.classList.remove('active');
+  sapTasksNavLink.classList.remove('active');
   settingsNavLink.classList.remove('active');
   resetNewPassword.focus();
 }
@@ -641,7 +676,6 @@ async function downloadTrf() {
   const data = formDataWithFile();
   if (!data) return;
   downloadButton.disabled = true;
-  downloadTopButton.disabled = true;
   setStatus('Generating TRF export…');
   try {
     const response = await fetch('/api/generate', { method: 'POST', body: data });
@@ -666,7 +700,6 @@ async function downloadTrf() {
     setStatus(error.message, 'error');
   } finally {
     downloadButton.disabled = false;
-    downloadTopButton.disabled = false;
   }
 }
 
@@ -684,13 +717,20 @@ if (recoveryAccessToken) {
   showPasswordResetPanel();
 } else if (window.location.hash === '#settings' || window.location.hash === '#users') {
   setActiveView('settings');
+} else if (window.location.hash === '#color') {
+  setActiveView('color');
+} else if (window.location.hash === '#sap-tasks') {
+  setActiveView('sap-tasks');
 }
 
+bindWorkflowStepHighlights();
 migrateStoredStatusesToDraft();
 restoreStoredConfiguration();
 initializeConfigurationAuth();
 
 rulesNavLink.addEventListener('click', () => setActiveView('rules'));
+colorNavLink.addEventListener('click', () => setActiveView('color'));
+sapTasksNavLink.addEventListener('click', () => setActiveView('sap-tasks'));
 settingsNavLink.addEventListener('click', () => {
   setActiveView('settings');
   if (window.loadExportConfigUsers) window.loadExportConfigUsers();
@@ -709,7 +749,6 @@ configImportInput.addEventListener('change', async event => {
 saveConfigButton.addEventListener('click', saveConfiguration);
 previewButton.addEventListener('click', previewRules);
 downloadButton.addEventListener('click', downloadTrf);
-downloadTopButton.addEventListener('click', downloadTrf);
 sampleButton.addEventListener('click', () => {
   window.location.href = '/sample-input';
 });

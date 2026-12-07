@@ -1,10 +1,13 @@
+import io
 import json
 import os
 import unittest
 from unittest.mock import patch
 
 from app import app
+from color_converter import convert_color_workbook
 from converter import convert_workbook
+from sap_tasks_converter import convert_sap_tasks_workbook
 from supabase_client import SupabaseNotConfigured
 
 
@@ -77,6 +80,189 @@ class ConverterSmokeTests(unittest.TestCase):
         self.assertEqual(first["status"], "draft")
         self.assertEqual(first["appliesTo"]["clients"], ["acme"])
         self.assertEqual(first["appliesTo"]["sites"], ["9001"])
+
+
+class ColorConverterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open("COLOR-input-template.xlsx", "rb") as handle:
+            cls.input_bytes = handle.read()
+        cls.trf, cls.preview = convert_color_workbook(cls.input_bytes, {})
+
+    def test_generates_ten_consistent_color_rules(self):
+        self.assertEqual(self.preview["ruleCount"], 10)
+        self.assertEqual(self.preview["inputRows"], 9)
+        self.assertEqual(self.preview["actionableClauses"], 9)
+        self.assertEqual(self.preview["warningCount"], 0)
+        self.assertEqual(len(self.trf["rules"]), 10)
+        for rule in self.trf["rules"]:
+            table = rule["actions"][0]["config"]["decisionTable"]
+            self.assertEqual(len(table["rows"]), 9)
+        names = [rule["details"]["name"] for rule in self.trf["rules"]]
+        self.assertEqual(names[0], "TEST Color10")
+        self.assertEqual(names[-1], "TEST Color01")
+
+    def test_color_rule_shape_and_slot_fields(self):
+        first = self.trf["rules"][0]
+        last = self.trf["rules"][-1]
+        first_cfg = first["actions"][0]["config"]
+        last_cfg = last["actions"][0]["config"]
+        self.assertEqual(first_cfg["ruleTable"]["inputFields"], ["Color10", "Ink 10", "Spot Color10"])
+        self.assertEqual(last_cfg["ruleTable"]["inputFields"], ["Color01", "Ink 1", "Spot Color1"])
+        self.assertEqual(
+            last_cfg["ruleTable"]["outputFields"],
+            ["jobs.technical.colorRotation.colorName1", "jobs.technical.colorRotation.colorBook1"],
+        )
+        self.assertEqual(first_cfg["hitPolicy"], "FIRST")
+        rows = last_cfg["decisionTable"]["rows"]
+        self.assertIn("CYAN", rows[0]["conditions"]["in_color01"])
+        self.assertEqual(rows[0]["results"]["out_color_name1"], 'FEEL:"CYAN"')
+        self.assertEqual(rows[-1]["results"]["out_color_name1"], "FEEL:null")
+        self.assertEqual(rows[-1]["results"]["out_color_book1"], "FEEL:null")
+
+    def test_color_metadata_is_editable(self):
+        trf, _ = convert_color_workbook(
+            self.input_bytes,
+            {
+                "client_name": "Acme Foods",
+                "client_key": "acme",
+                "site_code": "9001",
+                "site_name": "Acme Site 9001",
+                "rule_prefix": "ACME",
+                "status": "draft",
+                "exported_by": "test@example.com",
+            },
+        )
+        first = trf["rules"][0]
+        self.assertEqual(first["details"]["name"], "ACME Color10")
+        self.assertEqual(first["status"], "draft")
+        self.assertEqual(first["appliesTo"]["clients"], ["acme"])
+        self.assertEqual(first["appliesTo"]["sites"], ["9001"])
+        self.assertEqual(trf["clientNames"], {"acme": "Acme Foods"})
+
+    def test_color_preview_api_and_ui_are_present(self):
+        app.config["TESTING"] = True
+        client = app.test_client()
+        response = client.post(
+            "/api/color/preview",
+            data={"file": (io.BytesIO(self.input_bytes), "COLOR-input-template.xlsx")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["ruleCount"], 10)
+        self.assertEqual(payload["inputRows"], 9)
+
+        page = client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Color Tools", page.data)
+        self.assertIn(b"colorNavLink", page.data)
+        self.assertIn(b"colorView", page.data)
+        self.assertIn(b"colorFileInput", page.data)
+        with open("static/color.js", encoding="utf-8") as handle:
+            javascript = handle.read()
+        self.assertIn("/api/color/preview", javascript)
+        self.assertIn("/api/color/generate", javascript)
+
+
+class SapTasksConverterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open("SAP-Tasks-input-template.xlsx", "rb") as handle:
+            cls.input_bytes = handle.read()
+        cls.trf, cls.preview = convert_sap_tasks_workbook(cls.input_bytes, {})
+
+    def test_generates_one_sap_tasks_rule_with_five_input_states(self):
+        self.assertEqual(self.preview["ruleCount"], 1)
+        self.assertEqual(self.preview["inputRows"], 3)
+        self.assertEqual(self.preview["actionableClauses"], 5)
+        self.assertEqual(self.preview["warningCount"], 0)
+        self.assertEqual(len(self.trf["rules"]), 1)
+        table = self.trf["rules"][0]["actions"][0]["config"]["decisionTable"]
+        self.assertEqual(len(table["rows"]), 5)
+        self.assertEqual(len(table["outputs"]), 14)
+
+    def test_sap_tasks_conditions_and_outputs_match_expected_shape(self):
+        rule = self.trf["rules"][0]
+        config = rule["actions"][0]["config"]
+        self.assertEqual(config["ruleTable"]["inputFields"], ["Site ID"])
+        self.assertEqual(config["ruleTable"]["outputFields"][:2], ["SAP Task 1", "SAP Task 2"])
+        self.assertIn("SAP Billable Material 1", config["ruleTable"]["outputFields"])
+        self.assertIn("action_taken", [output["field"] for output in config["decisionTable"]["outputs"]])
+        rows = config["decisionTable"]["rows"]
+        self.assertEqual(rows[0]["conditions"]["in_site_id"], "FEEL:? = null")
+        self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? = ""')
+        self.assertEqual(rows[2]["conditions"]["in_site_id"], 'FEEL:? != null and matches(?, "^\\\\s*$")')
+        self.assertEqual(rows[3]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
+        self.assertEqual(rows[4]["conditions"]["in_site_id"], "-")
+        first_results = rows[0]["results"]
+        self.assertEqual(first_results["out_sap_task_1"], 'FEEL:"Example Task 01"')
+        self.assertEqual(first_results["out_sap_billable_material_1"], 'FEEL:"10001"')
+        self.assertIn("assigned default SAP tasks and billable material 10001", first_results["out_action_taken"])
+        row_descriptions = [row["description"] for row in config["ruleTable"]["rowValues"]]
+        self.assertEqual(row_descriptions[0], "When Site ID is empty, assign the standard set of 12 SAP tasks and billable material 10001")
+        self.assertEqual(row_descriptions[4], "For any other value of Site ID, assign the standard set of 12 SAP tasks and billable material 10001")
+
+    def test_sap_tasks_metadata_is_editable(self):
+        trf, _ = convert_sap_tasks_workbook(
+            self.input_bytes,
+            {
+                "client_name": "Acme Foods",
+                "client_key": "acme",
+                "site_code": "9001",
+                "site_name": "Acme Site 9001",
+                "rule_prefix": "ACME",
+                "status": "draft",
+                "exported_by": "test@example.com",
+            },
+        )
+        first = trf["rules"][0]
+        self.assertEqual(first["details"]["name"], "ACME SAP Tasks, Billables")
+        self.assertEqual(first["status"], "draft")
+        self.assertEqual(first["appliesTo"]["clients"], ["acme"])
+        self.assertEqual(first["appliesTo"]["sites"], ["9001"])
+        self.assertEqual(trf["clientNames"], {"acme": "Acme Foods"})
+
+    def test_sap_tasks_preview_api_and_ui_are_present(self):
+        app.config["TESTING"] = True
+        client = app.test_client()
+        response = client.post(
+            "/api/sap-tasks/preview",
+            data={"file": (io.BytesIO(self.input_bytes), "SAP-Tasks-input-template.xlsx")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["ruleCount"], 1)
+        self.assertEqual(payload["actionableClauses"], 5)
+
+        page = client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"SAP Task Tools", page.data)
+        self.assertIn(b"sapTasksNavLink", page.data)
+        self.assertIn(b"sapTasksView", page.data)
+        self.assertIn(b"sapTasksFileInput", page.data)
+        self.assertEqual(page.data.count(b'id="settingsNavLink"'), 1)
+        self.assertIn(b'<div class="top-actions">\n      <button class="nav-link settings-link" id="settingsNavLink"', page.data)
+        self.assertIn(b'class="settings-icon"', page.data)
+        self.assertEqual(page.data.count(b'class="workflow-step"'), 9)
+        self.assertEqual(page.data.count(b'data-tooltip="DOWNLOAD"'), 3)
+        self.assertEqual(page.data.count(b'data-tooltip="UPLOAD"'), 3)
+        self.assertEqual(page.data.count(b'data-tooltip="GENERATE"'), 3)
+        self.assertEqual(page.data.count(b'data-step-target="template"'), 3)
+        self.assertEqual(page.data.count(b'data-step-target="file"'), 3)
+        self.assertEqual(page.data.count(b'data-step-target="download"'), 3)
+        with open("static/styles.css", encoding="utf-8") as handle:
+            styles = handle.read()
+        self.assertIn("content: attr(data-tooltip)", styles)
+        with open("static/app.js", encoding="utf-8") as handle:
+            navigation_javascript = handle.read()
+        self.assertIn("bindWorkflowStepHighlights", navigation_javascript)
+        self.assertIn("step-highlight-", navigation_javascript)
+        with open("static/sap_tasks.js", encoding="utf-8") as handle:
+            javascript = handle.read()
+        self.assertIn("/api/sap-tasks/preview", javascript)
+        self.assertIn("/api/sap-tasks/generate", javascript)
 
 
 class ExportConfigApiTests(unittest.TestCase):
