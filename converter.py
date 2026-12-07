@@ -256,6 +256,7 @@ def parse_default_clause(clause: Clause) -> bool:
 def parse_workbook(file_bytes: bytes) -> Tuple[List[Clause], List[dict], List[str]]:
     wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
     ws = wb[wb.sheetnames[0]]
+    check_sheet_bounds(ws)
     clauses: List[Clause] = []
     row_summaries: List[dict] = []
     warnings: List[str] = []
@@ -429,6 +430,17 @@ def direct_expr(clause: Clause) -> str:
             + base
         )
     return "FEEL:" + base
+
+
+MAX_SHEET_ROWS = 5000
+MAX_SHEET_COLUMNS = 100
+
+
+def check_sheet_bounds(ws, max_columns: Optional[int] = None) -> None:
+    if ws.max_row > MAX_SHEET_ROWS:
+        raise ValueError("The workbook has " + str(ws.max_row) + " rows; the limit is " + str(MAX_SHEET_ROWS) + ".")
+    if max_columns is not None and ws.max_column > max_columns:
+        raise ValueError("The workbook has " + str(ws.max_column) + " columns; the limit is " + str(max_columns) + ".")
 
 
 def exists_condition() -> str:
