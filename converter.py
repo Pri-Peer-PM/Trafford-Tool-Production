@@ -31,10 +31,17 @@ def sheet_header(ws, min_columns: int = 0) -> List:
     return header + [None] * (min_columns - len(header))
 
 
+def is_blank_cell(value) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def iter_sheet_rows(ws, max_col: int, min_row: int = 2):
     data_rows = 0
-    for row_idx, values in enumerate(ws.iter_rows(min_row=min_row, max_col=max_col, values_only=True), min_row):
-        if not any(value not in (None, "") for value in values):
+    for row_idx, values in enumerate(ws.iter_rows(min_row=min_row, values_only=True), min_row):
+        if not values:
+            continue
+        values = values[:max_col]
+        if all(is_blank_cell(value) for value in values):
             continue
         data_rows += 1
         if data_rows > MAX_WORKBOOK_ROWS:
