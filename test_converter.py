@@ -150,10 +150,23 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertEqual(fetch.call_args.args[1], "test-user-token")
 
 
+
+    def test_current_user_requires_authentication(self):
+        response = self.client.get("/api/export-config/current-user")
+        self.assertEqual(response.status_code, 401)
+
+    def test_current_user_returns_role(self):
+        user = {"email": "admin@example.com", "role": "admin"}
+        with patch("app.fetch_current_export_config_user", return_value=user) as fetch_user:
+            response = self.client.get("/api/export-config/current-user", headers=self.auth_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["user"]["role"], "admin")
+        fetch_user.assert_called_once_with("test-user-token")
+
     def test_admin_page_is_available(self):
         response = self.client.get("/admin")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"User Management", response.data)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/#settings")
 
     def test_admin_users_requires_authentication(self):
         response = self.client.get("/api/admin/export-config-users")
@@ -167,18 +180,18 @@ class ExportConfigApiTests(unittest.TestCase):
                 headers=self.auth_headers,
             )
         self.assertEqual(response.status_code, 201)
-        add_user.assert_called_once_with("newuser@example.com", "test-user-token")
+        add_user.assert_called_once_with("newuser@example.com", "test-user-token", "user")
 
 
     def test_admin_update_user_success(self):
         with patch("app.update_export_configuration_user") as update_user:
             response = self.client.put(
                 "/api/admin/export-config-users",
-                json={"old_email": "old@example.com", "new_email": "NEW@example.com"},
+                json={"old_email": "old@example.com", "new_email": "NEW@example.com", "role": "admin"},
                 headers=self.auth_headers,
             )
         self.assertEqual(response.status_code, 200)
-        update_user.assert_called_once_with("old@example.com", "new@example.com", "test-user-token")
+        update_user.assert_called_once_with("old@example.com", "new@example.com", "test-user-token", "admin")
 
     def test_admin_delete_user_success(self):
         with patch("app.delete_export_configuration_user") as delete_user:
@@ -192,13 +205,23 @@ class ExportConfigApiTests(unittest.TestCase):
 
     def test_user_management_ui_is_present(self):
         response = self.client.get("/admin/users")
+        self.assertEqual(response.status_code, 302)
+        response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"User Management", response.data)
         self.assertIn(b"createUserButton", response.data)
+        self.assertIn(b"settingsNavLink", response.data)
+        self.assertIn(b"settingsView", response.data)
+        self.assertIn(b"Rules Hub Tools", response.data)
         with open("static/admin.js", encoding="utf-8") as handle:
             javascript = handle.read()
         self.assertIn("updateUser", javascript)
         self.assertIn("deleteUser", javascript)
+        self.assertIn("sendUserPasswordReset", javascript)
+        self.assertIn("newUserRole", javascript)
+        self.assertIn("loadCurrentUser", javascript)
+        self.assertIn(b"currentUserSummary", response.data)
+        self.assertIn(b"<th>Role</th>", response.data)
 
     def test_import_configuration_ui_is_present(self):
         with open("templates/index.html", encoding="utf-8") as handle:
@@ -218,6 +241,10 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertIn('id="configSignInButton"', html)
         self.assertIn('data-import-default="draft"', html)
         self.assertIn("STATUS_DRAFT_MIGRATION_KEY", javascript)
+        self.assertIn('id="configResetPasswordButton"', html)
+        self.assertIn('id="passwordResetPanel"', html)
+        self.assertIn("consumeRecoveryToken", javascript)
+        self.assertIn("updatePasswordFromRecovery", javascript)
 
 
 if __name__ == "__main__":
