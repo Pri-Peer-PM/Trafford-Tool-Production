@@ -13,6 +13,7 @@ This public production edition uses generic sample data and generic export defau
 - Preview generated rules, source rows, and warnings before export
 - Download a `.trf` JSON export
 - Edit client, site, status, naming prefix, and exported-by metadata
+- Import client and site configuration values from an existing `.trf`/JSON export
 - Download a generic input template from the UI
 
 ## Run locally

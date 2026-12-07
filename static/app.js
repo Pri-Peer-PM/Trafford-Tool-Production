@@ -14,6 +14,9 @@ const jsonPanel = document.getElementById('jsonPanel');
 const jsonPreview = document.getElementById('jsonPreview');
 const saveConfigButton = document.getElementById('saveConfigButton');
 const saveStatus = document.getElementById('saveStatus');
+const importConfigButton = document.getElementById('importConfigButton');
+const configImportInput = document.getElementById('configImportInput');
+const importConfigStatus = document.getElementById('importConfigStatus');
 
 function setStatus(text, type = '') {
   statusMessage.textContent = text;
@@ -123,6 +126,63 @@ function setSaveStatus(text, type = '') {
   saveStatus.className = 'save-status ' + type;
 }
 
+
+function setImportStatus(text, type = '') {
+  importConfigStatus.textContent = text;
+  importConfigStatus.className = 'import-status ' + type;
+}
+
+function configField(name) {
+  return document.getElementById('configForm').elements[name];
+}
+
+function importDefault(name) {
+  const field = configField(name);
+  return field.dataset.importDefault || field.value;
+}
+
+function entriesFromConfigObject(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(label + ' was not found in the import file.');
+  }
+  const entries = Object.entries(value)
+    .map(([key, item]) => [String(key).trim(), String(item == null ? '' : item).trim()])
+    .filter(([key, item]) => key && item);
+  if (!entries.length) throw new Error(label + ' does not contain a usable key/value entry.');
+  return entries;
+}
+
+async function importConfiguration(file) {
+  if (!/\.(trf|json)$/i.test(file.name)) {
+    setImportStatus('Please choose a .trf or .json export file.', 'error');
+    return;
+  }
+  setImportStatus('Reading ' + file.name + '…');
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    const clients = entriesFromConfigObject(data.clientNames, 'clientNames');
+    const sites = entriesFromConfigObject(data.siteNames, 'siteNames');
+    const [clientKey, clientName] = clients[0];
+    const [siteCode, siteName] = sites[0];
+
+    configField('client_name').value = clientName;
+    configField('client_key').value = clientKey;
+    configField('site_code').value = siteCode;
+    configField('site_name').value = siteName;
+    configField('rule_prefix').value = importDefault('rule_prefix');
+    configField('status').value = importDefault('status');
+    configField('exported_by').value = importDefault('exported_by');
+
+    const extra = clients.length > 1 || sites.length > 1 ? ' First client/site entry used.' : '';
+    setImportStatus('Imported ' + clientName + ' / ' + siteName + '.' + extra, 'success');
+    setSaveStatus('Not saved yet');
+    setStatus('Export configuration imported. Review it before preview or export.', 'success');
+  } catch (error) {
+    setImportStatus(error instanceof SyntaxError ? 'The import file is not valid JSON.' : error.message, 'error');
+  }
+}
+
 async function saveConfiguration() {
   const payload = exportConfigPayload();
   const missing = Object.entries(payload).find(([, value]) => !String(value).trim());
@@ -209,6 +269,12 @@ function escapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 
+importConfigButton.addEventListener('click', () => configImportInput.click());
+configImportInput.addEventListener('change', async event => {
+  const file = event.target.files && event.target.files[0];
+  if (file) await importConfiguration(file);
+  configImportInput.value = '';
+});
 saveConfigButton.addEventListener('click', saveConfiguration);
 previewButton.addEventListener('click', previewRules);
 downloadButton.addEventListener('click', downloadTrf);

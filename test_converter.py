@@ -128,5 +128,18 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertIn("not configured", response.get_json()["error"])
 
 
+    def test_import_configuration_ui_is_present(self):
+        with open("templates/index.html", encoding="utf-8") as handle:
+            html = handle.read()
+        with open("static/app.js", encoding="utf-8") as handle:
+            javascript = handle.read()
+        self.assertIn('id="importConfigButton"', html)
+        self.assertIn('id="configImportInput"', html)
+        self.assertIn('data-import-default', html)
+        self.assertIn("data.clientNames", javascript)
+        self.assertIn("data.siteNames", javascript)
+        self.assertIn("entriesFromConfigObject", javascript)
+
+
 if __name__ == "__main__":
     unittest.main()

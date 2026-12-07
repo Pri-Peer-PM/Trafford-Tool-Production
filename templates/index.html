@@ -86,6 +86,11 @@
             <p>Generic defaults — edit them before export</p>
           </div>
         </div>
+        <div class="import-row">
+          <button class="button secondary" id="importConfigButton" type="button">Import Configuration</button>
+          <input id="configImportInput" type="file" accept=".trf,.json,application/json" hidden>
+          <span class="import-status" id="importConfigStatus">Import a .trf or .json export</span>
+        </div>
         <form id="configForm" class="config-grid">
           <label>Client name
             <input name="client_name" value="Example Client">
@@ -100,16 +105,16 @@
             <input name="site_name" value="Example Site 0001">
           </label>
           <label>Rule name prefix
-            <input name="rule_prefix" value="TEST">
+            <input name="rule_prefix" value="TEST" data-import-default="TEST">
           </label>
           <label>Status
-            <select name="status">
+            <select name="status" data-import-default="approved">
               <option value="approved" selected>Approved</option>
               <option value="draft">Draft</option>
             </select>
           </label>
           <label class="wide">Exported by
-            <input name="exported_by" value="user@example.com">
+            <input name="exported_by" value="user@example.com" data-import-default="user@example.com">
           </label>
         </form>
         <div class="save-row">

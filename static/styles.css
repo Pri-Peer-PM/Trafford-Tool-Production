@@ -104,6 +104,20 @@ p { margin: 0; color: var(--muted); }
 .status.success { color: var(--green-600); }
 .status.error { color: var(--red-600); }
 
+
+.import-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.import-status { color: var(--muted); font-size: 13px; }
+.import-status.success { color: var(--green-600); font-weight: 700; }
+.import-status.error { color: var(--red-600); font-weight: 700; }
+
 .config-grid { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 14px; }
 .config-grid label { display: flex; flex-direction: column; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .config-grid label.wide { grid-column: 1 / -1; }
