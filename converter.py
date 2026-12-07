@@ -103,6 +103,7 @@ EXCEL_MAX_ROWS = 1048576
 
 
 def bounded_sheet_rows(ws, max_rows: int, max_col: int, label: str) -> List[list]:
+    ws.reset_dimensions()
     rows = []
     for row_idx, row in enumerate(ws.iter_rows(min_row=1, max_col=max_col, values_only=True), 1):
         if row_idx <= max_rows + 1:

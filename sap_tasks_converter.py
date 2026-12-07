@@ -78,6 +78,7 @@ def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[Sa
     wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
     try:
         ws = wb[wb.sheetnames[0]]
+        ws.reset_dimensions()
         header_row = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
         headers = [clean_text(value) for value in header_row]
         while headers and not headers[-1]:
@@ -86,11 +87,15 @@ def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[Sa
             raise ValueError("The SAP Tasks workbook can contain at most " + str(MAX_SAP_COLUMNS) + " columns.")
         if len(headers) < 2:
             raise ValueError("The SAP Tasks workbook must contain one input column and at least one output column.")
-        sheet_rows = bounded_sheet_rows(ws, MAX_SAP_INPUT_ROWS, len(headers), "SAP Tasks")
+        sheet_rows = bounded_sheet_rows(ws, MAX_SAP_INPUT_ROWS, MAX_SAP_COLUMNS + 1, "SAP Tasks")
     finally:
         wb.close()
 
     column_count = len(headers)
+    for row_idx, sheet_row in enumerate(sheet_rows[1:], 2):
+        extra = [col for col, value in enumerate(sheet_row[column_count:], column_count + 1) if norm_space(value)]
+        if extra:
+            raise ValueError("Row " + str(row_idx) + " has a value in column " + str(extra[0]) + ", which has no OUTPUT header.")
     input_field = parse_input_header(headers[0])
     output_fields = [parse_output_header(value) for value in headers[1:]]
     rows: List[SapTaskInputRow] = []

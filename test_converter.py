@@ -1,7 +1,9 @@
 import io
 import json
 import os
+import re
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
@@ -366,6 +368,31 @@ class SapTasksConverterEdgeCaseTests(unittest.TestCase):
         self.assertEqual(conditions[-1], "-")
         self.assertNotIn("-", conditions[:-1])
         self.assertEqual(conditions[0], "FEEL:? = null")
+
+    def test_value_in_unlabeled_column_is_rejected(self):
+        self.rows[2].append("Unlabeled Task")
+        with self.assertRaisesRegex(ValueError, "column 15, which has no OUTPUT header"):
+            convert_sap_tasks_workbook(workbook_bytes(self.rows), {})
+
+    def test_understated_dimensions_do_not_truncate_rows_or_columns(self):
+        wb = Workbook()
+        ws = wb.active
+        for row in self.rows:
+            ws.append(row)
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        source = zipfile.ZipFile(io.BytesIO(buffer.getvalue()))
+        patched = io.BytesIO()
+        with zipfile.ZipFile(patched, "w") as target:
+            for item in source.infolist():
+                data = source.read(item.filename)
+                if item.filename == "xl/worksheets/sheet1.xml":
+                    data = re.sub(rb'<dimension ref="[^"]+"', b'<dimension ref="A1:B2"', data)
+                target.writestr(item, data)
+        trf, _ = convert_sap_tasks_workbook(patched.getvalue(), {})
+        table = trf["rules"][0]["actions"][0]["config"]["decisionTable"]
+        self.assertEqual(len(table["rows"]), 5)
+        self.assertEqual(len(table["outputs"]), 14)
 
     def test_sparse_workbook_is_rejected(self):
         wb = Workbook()
