@@ -55,26 +55,18 @@ def parse_output_header(value: str) -> str:
 
 def states_for_condition(text: str) -> List[str]:
     value = clean_text(text).lower()
-    keyword_pattern = r"\b(empty|blank|whitespace|exists)\b"
-    value = re.sub(r"\([^)]*\)", lambda match: match.group(0) if re.search(keyword_pattern, match.group(0)) else " ", value)
-    compact = re.sub(r"[^a-z]+", " ", value)
+    compact = re.sub(r"[^a-z]+", " ", re.sub(r"\bno\s+value\b", " ", value))
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     words = compact.split()
     keywords = {"empty": "null", "blank": "blank", "whitespace": "whitespace", "exists": "exists"}
     negations = {"not", "non", "no", "without", "except"}
+    if any(word in negations for word in words):
+        return []
     states = []
-    negated = False
     for word in words:
-        if word in negations:
-            negated = True
-            continue
         state = keywords.get(word)
-        if not state:
-            continue
-        if negated:
-            return []
-        if state not in states:
+        if state and state not in states:
             states.append(state)
     order = list(keywords.values())
     return sorted(states, key=order.index)
