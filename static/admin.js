@@ -3,11 +3,14 @@ const adminEmail = document.getElementById('adminEmail');
 const adminPassword = document.getElementById('adminPassword');
 const adminSignInButton = document.getElementById('adminSignInButton');
 const adminSignOutButton = document.getElementById('adminSignOutButton');
+const adminResetPasswordButton = document.getElementById('adminResetPasswordButton');
 const adminAuthStatus = document.getElementById('adminAuthStatus');
 const newUserEmail = document.getElementById('newUserEmail');
+const newUserRole = document.getElementById('newUserRole');
 const createUserButton = document.getElementById('createUserButton');
 const userActionStatus = document.getElementById('userActionStatus');
 const userTableBody = document.getElementById('userTableBody');
+const currentUserSummary = document.getElementById('currentUserSummary');
 let config = null;
 
 function setStatus(element, text, type = '') {
@@ -34,6 +37,7 @@ function updateUi() {
   adminPassword.hidden = signedIn;
   adminSignInButton.hidden = signedIn;
   adminSignOutButton.hidden = !signedIn;
+  adminResetPasswordButton.hidden = signedIn;
 }
 async function browserConfig() {
   if (config) return config;
@@ -77,7 +81,7 @@ function emptyUsers(message) {
   userTableBody.innerHTML = '';
   const row = document.createElement('tr');
   const cell = document.createElement('td');
-  cell.colSpan = 2;
+  cell.colSpan = 3;
   cell.textContent = message;
   row.appendChild(cell);
   userTableBody.appendChild(row);
@@ -88,29 +92,78 @@ function renderUsers(users) {
   users.forEach((user) => {
     const row = document.createElement('tr');
     const emailCell = document.createElement('td');
+    const roleCell = document.createElement('td');
     const actionsCell = document.createElement('td');
     const input = document.createElement('input');
     input.type = 'email';
     input.value = user.email;
-    const updateButton = document.createElement('button');
-    updateButton.className = 'button secondary compact';
-    updateButton.type = 'button';
-    updateButton.textContent = 'Update';
-    updateButton.addEventListener('click', () => updateUser(user.email, input.value));
-    const deleteButton = document.createElement('button');
-    deleteButton.className = 'button danger compact';
-    deleteButton.type = 'button';
-    deleteButton.textContent = 'Delete';
-    deleteButton.addEventListener('click', () => deleteUser(user.email));
+    const roleSelect = document.createElement('select');
+    const userOption = document.createElement('option');
+    userOption.value = 'user';
+    userOption.textContent = 'User';
+    const adminOption = document.createElement('option');
+    adminOption.value = 'admin';
+    adminOption.textContent = 'Admin';
+    roleSelect.appendChild(userOption);
+    roleSelect.appendChild(adminOption);
+    roleSelect.value = user.role === 'admin' ? 'admin' : 'user';
+    const editLink = document.createElement('button');
+    editLink.className = 'action-link';
+    editLink.type = 'button';
+    editLink.textContent = 'Edit';
+    editLink.addEventListener('click', () => updateUser(user.email, input.value, roleSelect.value));
+    const passwordLink = document.createElement('button');
+    passwordLink.className = 'action-link';
+    passwordLink.type = 'button';
+    passwordLink.textContent = 'Update Password';
+    passwordLink.addEventListener('click', () => sendUserPasswordReset(user.email));
+    const deleteLink = document.createElement('button');
+    deleteLink.className = 'action-link danger-link';
+    deleteLink.type = 'button';
+    deleteLink.textContent = 'Delete';
+    deleteLink.addEventListener('click', () => deleteUser(user.email));
     emailCell.appendChild(input);
-    actionsCell.appendChild(updateButton);
-    actionsCell.appendChild(deleteButton);
+    roleCell.appendChild(roleSelect);
+    actionsCell.appendChild(editLink);
+    actionsCell.appendChild(passwordLink);
+    actionsCell.appendChild(deleteLink);
     row.appendChild(emailCell);
+    row.appendChild(roleCell);
     row.appendChild(actionsCell);
     userTableBody.appendChild(row);
   });
 }
+
+
+async function loadCurrentUser() {
+  const token = await validToken();
+  if (!token) {
+    currentUserSummary.textContent = 'Not signed in';
+    currentUserSummary.className = 'current-user-summary';
+    return null;
+  }
+  try {
+    const response = await fetch('/api/export-config/current-user', {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Unable to load the current user');
+    const user = result.user || {};
+    const email = user.email || (readSession() && readSession().email) || 'unknown email';
+    const role = user.role || 'not approved';
+    currentUserSummary.textContent = 'Signed in as ' + email + ' — role: ' + role;
+    currentUserSummary.className = 'current-user-summary ' + (role === 'admin' ? 'success' : 'error');
+    return user;
+  } catch (error) {
+    const session = readSession();
+    currentUserSummary.textContent = 'Signed in as ' + ((session && session.email) || 'unknown email') + ' — role unavailable';
+    currentUserSummary.className = 'current-user-summary error';
+    return null;
+  }
+}
+
 async function loadUsers() {
+  const currentUserPromise = loadCurrentUser();
   try {
     const result = await apiRequest('/api/admin/export-config-users');
     renderUsers(result.users || []);
@@ -119,7 +172,33 @@ async function loadUsers() {
     emptyUsers('Unable to load users.');
     setStatus(adminAuthStatus, error.message, 'error');
   }
+  await currentUserPromise;
 }
+
+async function requestAdminPasswordReset() {
+  const email = adminEmail.value.trim();
+  if (!email) { setStatus(adminAuthStatus, 'Enter the admin email first.', 'error'); return; }
+  adminResetPasswordButton.disabled = true;
+  try {
+    const cfg = await browserConfig();
+    const redirectTo = encodeURIComponent(window.location.origin + '/');
+    const response = await fetch(cfg.url + '/auth/v1/recover?redirect_to=' + redirectTo, {
+      method: 'POST',
+      headers: { apikey: cfg.publishableKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error_description || result.msg || result.message || 'Password reset request failed');
+    }
+    setStatus(adminAuthStatus, 'If the account exists, a password reset email has been sent.', 'success');
+  } catch (error) {
+    setStatus(adminAuthStatus, error.message, 'error');
+  } finally {
+    adminResetPasswordButton.disabled = false;
+  }
+}
+
 async function signIn() {
   if (!adminEmail.value.trim() || !adminPassword.value) {
     setStatus(adminAuthStatus, 'Enter the admin email and password.', 'error');
@@ -140,6 +219,8 @@ async function signOut() {
   if (token) { try { await authRequest('/logout', {}, token); } catch (error) {} }
   localStorage.removeItem(SESSION_KEY);
   emptyUsers('Sign in to view users.');
+  currentUserSummary.textContent = 'Not signed in';
+  currentUserSummary.className = 'current-user-summary';
   updateUi();
   setStatus(adminAuthStatus, 'Signed out.', 'success');
 }
@@ -151,7 +232,7 @@ async function createUser() {
     await apiRequest('/api/admin/export-config-users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ email, role: newUserRole.value })
     });
     newUserEmail.value = '';
     setStatus(userActionStatus, 'User created.', 'success');
@@ -162,13 +243,13 @@ async function createUser() {
     createUserButton.disabled = false;
   }
 }
-async function updateUser(oldEmail, newEmail) {
+async function updateUser(oldEmail, newEmail, role) {
   if (!newEmail.trim()) { setStatus(userActionStatus, 'Enter a replacement email address.', 'error'); return; }
   try {
     await apiRequest('/api/admin/export-config-users', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ old_email: oldEmail, new_email: newEmail.trim() })
+      body: JSON.stringify({ old_email: oldEmail, new_email: newEmail.trim(), role })
     });
     setStatus(userActionStatus, 'User updated.', 'success');
     await loadUsers();
@@ -176,6 +257,25 @@ async function updateUser(oldEmail, newEmail) {
     setStatus(userActionStatus, error.message, 'error');
   }
 }
+async function sendUserPasswordReset(email) {
+  try {
+    const cfg = await browserConfig();
+    const redirectTo = encodeURIComponent(window.location.origin + '/');
+    const response = await fetch(cfg.url + '/auth/v1/recover?redirect_to=' + redirectTo, {
+      method: 'POST',
+      headers: { apikey: cfg.publishableKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error_description || result.msg || result.message || 'Password update email failed');
+    }
+    setStatus(userActionStatus, 'Password update email sent to ' + email + '.', 'success');
+  } catch (error) {
+    setStatus(userActionStatus, error.message, 'error');
+  }
+}
+
 async function deleteUser(email) {
   if (!confirm('Delete access for ' + email + '?')) return;
   try {
@@ -192,8 +292,10 @@ async function deleteUser(email) {
 }
 
 adminSignInButton.addEventListener('click', signIn);
+adminResetPasswordButton.addEventListener('click', requestAdminPasswordReset);
 adminSignOutButton.addEventListener('click', signOut);
 createUserButton.addEventListener('click', createUser);
 emptyUsers('Sign in to view users.');
 updateUi();
+window.loadExportConfigUsers = loadUsers;
 if (readSession()) loadUsers();

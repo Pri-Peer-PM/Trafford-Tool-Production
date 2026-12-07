@@ -4,7 +4,7 @@ import os
 import re
 from datetime import datetime
 
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, jsonify, redirect, render_template, request, send_file
 
 from converter import convert_workbook
 from supabase_client import (
@@ -17,6 +17,7 @@ from supabase_client import (
     insert_export_configuration,
     add_export_configuration_user,
     list_export_configuration_users,
+    fetch_current_export_config_user,
     update_export_configuration_user,
     delete_export_configuration_user,
 )
@@ -196,10 +197,26 @@ def generate():
         return jsonify({"error": str(exc)}), 400
 
 
+@app.get("/api/export-config/current-user")
+def current_export_config_user():
+    access_token = bearer_token()
+    if not access_token:
+        return unauthorized()
+    try:
+        return jsonify({"user": fetch_current_export_config_user(access_token)})
+    except SupabaseAccessDenied:
+        return jsonify({"error": "Unable to identify the current Supabase user."}), 403
+    except SupabaseNotConfigured as exc:
+        return jsonify({"error": str(exc)}), 503
+    except SupabaseReadError as exc:
+        app.logger.error("Supabase current user lookup failed: %s", exc)
+        return jsonify({"error": "Unable to identify the current user role."}), 502
+
+
 @app.get("/admin")
 @app.get("/admin/users")
 def admin_page():
-    return render_template("admin.html")
+    return redirect("/#settings")
 
 
 @app.route("/api/admin/export-config-users", methods=["GET", "POST", "PUT", "DELETE"])
@@ -213,17 +230,23 @@ def admin_export_config_users():
         data = request.get_json(silent=True) or {}
         email = str(data.get("email", "")).strip().lower()
         if request.method == "POST":
+            role = str(data.get("role", "user")).strip().lower() or "user"
             if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
                 return jsonify({"error": "A valid email address is required."}), 400
-            add_export_configuration_user(email, access_token)
-            return jsonify({"ok": True, "email": email}), 201
+            if role not in {"admin", "user"}:
+                return jsonify({"error": "Role must be admin or user."}), 400
+            add_export_configuration_user(email, access_token, role)
+            return jsonify({"ok": True, "email": email, "role": role}), 201
         if request.method == "PUT":
             old_email = str(data.get("old_email", "")).strip().lower()
             new_email = str(data.get("new_email", "")).strip().lower()
             if not old_email or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", new_email):
                 return jsonify({"error": "A valid existing and replacement email address are required."}), 400
-            update_export_configuration_user(old_email, new_email, access_token)
-            return jsonify({"ok": True, "email": new_email})
+            role = str(data.get("role", "user")).strip().lower() or "user"
+            if role not in {"admin", "user"}:
+                return jsonify({"error": "Role must be admin or user."}), 400
+            update_export_configuration_user(old_email, new_email, access_token, role)
+            return jsonify({"ok": True, "email": new_email, "role": role})
         if not email:
             return jsonify({"error": "An email address is required."}), 400
         delete_export_configuration_user(email, access_token)

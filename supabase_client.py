@@ -98,12 +98,18 @@ def fetch_latest_export_configuration(environment, access_token):
     return rows[0] if isinstance(rows, list) and rows else None
 
 
-def add_export_configuration_user(email, access_token):
-    supabase_request("POST", "/rest/v1/rpc/add_export_config_user", access_token, SupabaseAdminError, {"new_email": email})
+def add_export_configuration_user(email, access_token, role="user"):
+    supabase_request(
+        "POST",
+        "/rest/v1/rpc/upsert_export_config_user",
+        access_token,
+        SupabaseAdminError,
+        {"target_email": email, "user_role": role},
+    )
 
 
 def list_export_configuration_users(access_token):
-    body = supabase_request("POST", "/rest/v1/rpc/list_export_config_users", access_token, SupabaseAdminError, {})
+    body = supabase_request("POST", "/rest/v1/rpc/list_export_config_users_with_roles", access_token, SupabaseAdminError, {})
     try:
         rows = json.loads(body) if body else []
     except json.JSONDecodeError:
@@ -111,13 +117,13 @@ def list_export_configuration_users(access_token):
     return rows if isinstance(rows, list) else []
 
 
-def update_export_configuration_user(old_email, new_email, access_token):
+def update_export_configuration_user(old_email, new_email, access_token, role="user"):
     supabase_request(
         "POST",
-        "/rest/v1/rpc/update_export_config_user",
+        "/rest/v1/rpc/update_export_config_user_details",
         access_token,
         SupabaseAdminError,
-        {"old_email": old_email, "new_email": new_email},
+        {"old_email": old_email, "new_email": new_email, "user_role": role},
     )
 
 
@@ -129,3 +135,12 @@ def delete_export_configuration_user(email, access_token):
         access_token,
         SupabaseAdminError,
     )
+
+
+def fetch_current_export_config_user(access_token):
+    body = supabase_request("POST", "/rest/v1/rpc/get_current_export_config_user", access_token, SupabaseReadError, {})
+    try:
+        rows = json.loads(body) if body else []
+    except json.JSONDecodeError:
+        rows = []
+    return rows[0] if isinstance(rows, list) and rows else None

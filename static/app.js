@@ -31,11 +31,21 @@ const EXPORT_CONFIG_SAVED_KEY = 'traffordTool.exportConfig.saved';
 const EXPORT_CONFIG_DRAFT_KEY = 'traffordTool.exportConfig.draft';
 const STATUS_DRAFT_MIGRATION_KEY = 'traffordTool.exportConfig.statusDraftMigration';
 const AUTH_SESSION_KEY = 'traffordTool.supabaseAuthSession';
+const rulesNavLink = document.getElementById('rulesNavLink');
+const settingsNavLink = document.getElementById('settingsNavLink');
+const rulesView = document.getElementById('rulesView');
+const settingsView = document.getElementById('settingsView');
 const configAuthEmail = document.getElementById('configAuthEmail');
 const configAuthPassword = document.getElementById('configAuthPassword');
 const configSignInButton = document.getElementById('configSignInButton');
 const configSignUpButton = document.getElementById('configSignUpButton');
 const configSignOutButton = document.getElementById('configSignOutButton');
+const configResetPasswordButton = document.getElementById('configResetPasswordButton');
+const passwordResetPanel = document.getElementById('passwordResetPanel');
+const resetNewPassword = document.getElementById('resetNewPassword');
+const resetConfirmPassword = document.getElementById('resetConfirmPassword');
+const updatePasswordButton = document.getElementById('updatePasswordButton');
+const passwordResetStatus = document.getElementById('passwordResetStatus');
 const configAuthStatus = document.getElementById('configAuthStatus');
 let cachedSupabaseConfig = null;
 
@@ -270,6 +280,113 @@ async function importConfiguration(file) {
 }
 
 
+
+function setActiveView(view) {
+  const showSettings = view === 'settings';
+  passwordResetPanel.hidden = true;
+  rulesView.hidden = showSettings;
+  settingsView.hidden = !showSettings;
+  rulesNavLink.classList.toggle('active', !showSettings);
+  settingsNavLink.classList.toggle('active', showSettings);
+  const url = showSettings ? window.location.pathname + '#settings' : window.location.pathname;
+  window.history.replaceState(null, '', url);
+}
+
+
+function consumeRecoveryToken() {
+  if (!window.location.hash.includes('access_token=')) return null;
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  if (params.get('type') !== 'recovery') return null;
+  const token = params.get('access_token');
+  window.history.replaceState(null, '', window.location.pathname);
+  return token;
+}
+
+function showPasswordResetPanel() {
+  passwordResetPanel.hidden = false;
+  rulesView.hidden = true;
+  settingsView.hidden = true;
+  rulesNavLink.classList.remove('active');
+  settingsNavLink.classList.remove('active');
+  resetNewPassword.focus();
+}
+
+async function requestConfigPasswordReset() {
+  const email = configAuthEmail.value.trim();
+  if (!email) {
+    setAuthStatus('Enter your email address first.', 'error');
+    return;
+  }
+  configResetPasswordButton.disabled = true;
+  try {
+    const config = await browserSupabaseConfig();
+    const redirectTo = encodeURIComponent(window.location.origin + '/');
+    const response = await fetch(config.url + '/auth/v1/recover?redirect_to=' + redirectTo, {
+      method: 'POST',
+      headers: { apikey: config.publishableKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error_description || result.msg || result.message || 'Password reset request failed');
+    }
+    setAuthStatus('If the account exists, a password reset email has been sent.', 'success');
+  } catch (error) {
+    setAuthStatus(error.message, 'error');
+  } finally {
+    configResetPasswordButton.disabled = false;
+  }
+}
+
+async function updatePasswordFromRecovery() {
+  const password = resetNewPassword.value;
+  const confirmation = resetConfirmPassword.value;
+  if (!password) {
+    passwordResetStatus.textContent = 'Enter a new password.';
+    passwordResetStatus.className = 'auth-status error';
+    return;
+  }
+  if (password !== confirmation) {
+    passwordResetStatus.textContent = 'Passwords do not match.';
+    passwordResetStatus.className = 'auth-status error';
+    return;
+  }
+  if (!recoveryAccessToken) {
+    passwordResetStatus.textContent = 'The password reset link is missing or has expired. Request a new reset email.';
+    passwordResetStatus.className = 'auth-status error';
+    return;
+  }
+  updatePasswordButton.disabled = true;
+  passwordResetStatus.textContent = 'Updating password…';
+  passwordResetStatus.className = 'auth-status';
+  try {
+    const config = await browserSupabaseConfig();
+    const response = await fetch(config.url + '/auth/v1/user', {
+      method: 'PUT',
+      headers: {
+        apikey: config.publishableKey,
+        Authorization: 'Bearer ' + recoveryAccessToken,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ password })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error_description || result.msg || result.message || 'Password update failed');
+    clearAuthSession();
+    updateAuthUi();
+    resetNewPassword.value = '';
+    resetConfirmPassword.value = '';
+    passwordResetStatus.textContent = 'Password updated. Sign in with the new password.';
+    passwordResetStatus.className = 'auth-status success';
+    setTimeout(() => setActiveView('rules'), 1200);
+  } catch (error) {
+    passwordResetStatus.textContent = error.message;
+    passwordResetStatus.className = 'auth-status error';
+  } finally {
+    updatePasswordButton.disabled = false;
+  }
+}
+
 function setAuthStatus(text, type = '') {
   configAuthStatus.textContent = text;
   configAuthStatus.className = 'auth-status ' + type;
@@ -314,6 +431,7 @@ function updateAuthUi() {
   configSignInButton.hidden = signedIn;
   configSignUpButton.hidden = signedIn;
   configSignOutButton.hidden = !signedIn;
+  configResetPasswordButton.hidden = signedIn;
 }
 
 async function browserSupabaseConfig() {
@@ -561,12 +679,26 @@ function escapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 
+const recoveryAccessToken = consumeRecoveryToken();
+if (recoveryAccessToken) {
+  showPasswordResetPanel();
+} else if (window.location.hash === '#settings' || window.location.hash === '#users') {
+  setActiveView('settings');
+}
+
 migrateStoredStatusesToDraft();
 restoreStoredConfiguration();
 initializeConfigurationAuth();
 
+rulesNavLink.addEventListener('click', () => setActiveView('rules'));
+settingsNavLink.addEventListener('click', () => {
+  setActiveView('settings');
+  if (window.loadExportConfigUsers) window.loadExportConfigUsers();
+});
 configSignInButton.addEventListener('click', signInConfiguration);
 configSignUpButton.addEventListener('click', signUpConfiguration);
+configResetPasswordButton.addEventListener('click', requestConfigPasswordReset);
+updatePasswordButton.addEventListener('click', updatePasswordFromRecovery);
 configSignOutButton.addEventListener('click', signOutConfiguration);
 importConfigButton.addEventListener('click', () => configImportInput.click());
 configImportInput.addEventListener('change', async event => {

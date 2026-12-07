@@ -3,27 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Trafford Tool — Production Rules Converter</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236d28d9'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='15' font-family='Arial' font-weight='700' fill='white'%3ET%3C/text%3E%3C/svg%3E">
+  <title>PROPELiS Rules Hub Tools — TRF Generator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236d28d9'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='15' font-family='Arial' font-weight='700' fill='white'%3EP%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">TRAFFORD</div>
+    <div class="brand">PROPELiS</div>
     <nav class="nav">
-      <span>Agent Hub</span>
-      <span class="active">Rules Hub</span>
+      <button class="nav-link active" id="rulesNavLink" type="button">Rules Hub Tools</button>
+      <button class="nav-link" id="settingsNavLink" type="button">Settings</button>
     </nav>
     <div class="top-actions">
       <span class="icon-button">⚙</span>
-      <span class="avatar">TT</span>
+      <span class="avatar">PS</span>
     </div>
   </header>
 
   <main class="page">
+    <section class="panel reset-panel" id="passwordResetPanel" hidden>
+      <div class="panel-heading">
+        <div>
+          <h2>Reset Password</h2>
+          <p>Enter a new password for your Trafford Tool account.</p>
+        </div>
+      </div>
+      <div class="auth-row">
+        <input id="resetNewPassword" type="password" autocomplete="new-password" placeholder="New password">
+        <input id="resetConfirmPassword" type="password" autocomplete="new-password" placeholder="Confirm password">
+        <button class="button primary" id="updatePasswordButton" type="button">Update Password</button>
+        <span class="auth-status" id="passwordResetStatus"></span>
+      </div>
+    </section>
+
+    <div id="rulesView">
     <section class="hero">
       <div>
-        <h1>Trafford Tool</h1>
+        <h1>Rules Hub Tools</h1>
         <p>Transform Excel rule specifications into executable TRF rule exports</p>
       </div>
       <div class="hero-actions">
@@ -55,7 +71,7 @@
       </article>
     </section>
 
-    <div class="layout">
+    <div class="layout rules-layout">
       <section class="panel upload-panel">
         <div class="panel-heading">
           <div>
@@ -79,57 +95,6 @@
         <div class="status" id="statusMessage">Ready</div>
       </section>
 
-      <section class="panel config-panel">
-        <div class="panel-heading">
-          <div>
-            <h2>Export Configuration</h2>
-            <p>Generic defaults — edit them before export</p>
-          </div>
-        </div>
-        <div class="auth-row">
-          <input id="configAuthEmail" type="email" autocomplete="email" placeholder="Email">
-          <input id="configAuthPassword" type="password" autocomplete="current-password" placeholder="Password">
-          <button class="button secondary" id="configSignInButton" type="button">Sign In</button>
-          <button class="button secondary" id="configSignUpButton" type="button">Sign Up</button>
-          <button class="button secondary" id="configSignOutButton" type="button" hidden>Sign Out</button>
-          <span class="auth-status" id="configAuthStatus">Sign in to save and restore across devices</span>
-        </div>
-        <div class="import-row">
-          <button class="button secondary" id="importConfigButton" type="button">Import Configuration</button>
-          <input id="configImportInput" type="file" accept=".trf,.json,application/json" hidden>
-          <span class="import-status" id="importConfigStatus">Import a .trf or .json export</span>
-        </div>
-        <form id="configForm" class="config-grid">
-          <label>Client name
-            <input name="client_name" value="Example Client">
-          </label>
-          <label>Client key
-            <input name="client_key" value="exampleclient">
-          </label>
-          <label>Site code
-            <input name="site_code" value="0001">
-          </label>
-          <label>Site display name
-            <input name="site_name" value="Example Site 0001">
-          </label>
-          <label>Rule name prefix
-            <input name="rule_prefix" value="TEST" data-import-default="TEST">
-          </label>
-          <label>Status
-            <select name="status" data-import-default="draft">
-              <option value="approved">Approved</option>
-              <option value="draft" selected>Draft</option>
-            </select>
-          </label>
-          <label class="wide">Exported by
-            <input name="exported_by" value="user@example.com" data-import-default="user@example.com">
-          </label>
-        </form>
-        <div class="save-row">
-          <button class="button secondary" id="saveConfigButton" type="button">Save Configuration</button>
-          <span class="save-status" id="saveStatus">Not saved yet</span>
-        </div>
-      </section>
     </div>
 
     <section class="panel warnings-panel hidden" id="warningsPanel">
@@ -182,6 +147,100 @@
       </div>
       <pre id="jsonPreview"></pre>
     </section>
+    </div>
+
+    <div id="settingsView" hidden>
+      <div class="settings-heading">
+        <h1>Settings</h1>
+        <p>Manage export configuration, authentication, and approved users</p>
+      </div>
+      <section class="panel config-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Import Site Config (From Rules Hub)</h2>
+            <p>Defaults match the sample export</p>
+          </div>
+        </div>
+        <div class="auth-row">
+          <input id="configAuthEmail" type="email" autocomplete="email" placeholder="Email">
+          <input id="configAuthPassword" type="password" autocomplete="current-password" placeholder="Password">
+          <button class="button secondary" id="configSignInButton" type="button">Sign In</button>
+          <button class="button secondary" id="configSignUpButton" type="button">Sign Up</button>
+          <button class="button secondary" id="configSignOutButton" type="button" hidden>Sign Out</button>
+          <button class="button secondary" id="configResetPasswordButton" type="button">Forgot Password?</button>
+          <span class="auth-status" id="configAuthStatus">Sign in to save and restore across devices</span>
+        </div>
+        <div class="import-row">
+          <button class="button secondary" id="importConfigButton" type="button">Import Configuration</button>
+          <input id="configImportInput" type="file" accept=".trf,.json,application/json" hidden>
+          <span class="import-status" id="importConfigStatus">Import a .trf or .json export</span>
+        </div>
+        <form id="configForm" class="config-grid">
+          <label>Client name
+            <input name="client_name" value="Example Client">
+          </label>
+          <label>Client key
+            <input name="client_key" value="exampleclient">
+          </label>
+          <label>Site code
+            <input name="site_code" value="0001">
+          </label>
+          <label>Site display name
+            <input name="site_name" value="Example Site 0001">
+          </label>
+          <label>Rule name prefix
+            <input name="rule_prefix" value="TEST" data-import-default="TEST">
+          </label>
+          <label>Status
+            <select name="status" data-import-default="draft">
+              <option value="approved">Approved</option>
+              <option value="draft" selected>Draft</option>
+            </select>
+          </label>
+          <label class="wide">Exported by
+            <input name="exported_by" value="user@example.com" data-import-default="user@example.com">
+          </label>
+        </form>
+        <div class="save-row">
+          <button class="button secondary" id="saveConfigButton" type="button">Save Configuration</button>
+          <span class="save-status" id="saveStatus">Not saved yet</span>
+        </div>
+      </section>
+
+    <section class="panel admin-card app-admin-card" id="userManagementView">
+      <div class="panel-heading">
+        <div>
+          <h2>User Management</h2>
+          <p>View approved users and roles by default after admin sign-in. Add, edit, delete, or send a password update email. Users must sign up with their approved email before saving or restoring configurations.</p>
+        </div>
+      </div>
+      <div class="auth-row admin-auth-row">
+        <input id="adminEmail" type="email" autocomplete="email" placeholder="Admin email">
+        <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Password">
+        <button class="button secondary" id="adminSignInButton" type="button">Sign In</button>
+        <button class="button secondary" id="adminSignOutButton" type="button" hidden>Sign Out</button>
+        <button class="button secondary" id="adminResetPasswordButton" type="button">Forgot Password?</button>
+        <span class="auth-status" id="adminAuthStatus">Sign in as an admin</span>
+      </div>
+      <div class="current-user-summary" id="currentUserSummary">Not signed in</div>
+      <div class="auth-row user-create-row">
+        <input id="newUserEmail" type="email" placeholder="new-user@example.com">
+        <select id="newUserRole" aria-label="New user role">
+          <option value="user" selected>User</option>
+          <option value="admin">Admin</option>
+        </select>
+        <button class="action-link add-user-link" id="createUserButton" type="button">Add User</button>
+        <span class="auth-status" id="userActionStatus"></span>
+      </div>
+      <h3>Approved users</h3>
+      <table class="user-table">
+        <thead>
+          <tr><th>Email</th><th>Role</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="userTableBody"></tbody>
+      </table>
+    </section>
+    </div>
   </main>
 
   <template id="inputFormatTemplate">
@@ -189,5 +248,6 @@
   </template>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='admin.js') }}"></script>
 </body>
 </html>
