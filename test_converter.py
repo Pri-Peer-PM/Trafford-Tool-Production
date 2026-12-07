@@ -1,7 +1,9 @@
 import io
 import json
 import os
+import re
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
@@ -89,6 +91,18 @@ def edited_template(path, edit):
     edit(wb.active)
     buffer = io.BytesIO()
     wb.save(buffer)
+    return buffer.getvalue()
+
+
+def with_dimension(file_bytes, dimension):
+    source = zipfile.ZipFile(io.BytesIO(file_bytes))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as target:
+        for item in source.infolist():
+            data = source.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = re.sub(rb'<dimension ref="[^"]*"', b'<dimension ref="' + dimension.encode() + b'"', data)
+            target.writestr(item, data)
     return buffer.getvalue()
 
 
@@ -231,6 +245,10 @@ class ColorConverterTests(unittest.TestCase):
         self.assertIn('not(matches(upper case(replace(?, "^\\\\s+|\\\\s+$", "")), "^PANTONE.*"))', condition)
         self.assertIn('"^PMS.*"', condition)
 
+    def test_understated_dimension_does_not_drop_rows(self):
+        _, preview = convert_color_workbook(with_dimension(self.input_bytes, "A1:E2"), {})
+        self.assertEqual(preview["inputRows"], 9)
+
     def test_sparse_workbook_is_bounded(self):
         def edit(ws):
             ws.cell(1000000, 1).value = "contains RED"
@@ -362,6 +380,22 @@ class SapTasksConverterTests(unittest.TestCase):
         self.assertEqual(rows[0]["conditions"]["in_site_id"], "FEEL:? = null")
         self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
         self.assertEqual(rows[2]["conditions"]["in_site_id"], "-")
+
+    def test_negated_condition_is_flagged_not_matched(self):
+        def edit(ws):
+            ws.cell(3, 1).value = "exists and is not blank"
+
+        _, preview = convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
+        self.assertEqual(preview["rows"][1]["states"], [])
+        self.assertEqual(preview["skippedRows"], 1)
+        self.assertEqual(preview["warningCount"], 1)
+
+    def test_values_without_output_header_are_rejected(self):
+        def edit(ws):
+            ws.cell(1, 14).value = None
+
+        with self.assertRaises(ValueError):
+            convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
 
     def test_sap_catchall_row_is_emitted_last(self):
         def edit(ws):
