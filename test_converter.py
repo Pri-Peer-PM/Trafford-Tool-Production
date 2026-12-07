@@ -502,6 +502,14 @@ class ColorReviewFixTests(unittest.TestCase):
         self.assertIn('not(matches(upper case(replace(?, "^\\\\s+|\\\\s+$", "")), "^PANTONE.*"))', condition)
         self.assertIn('"^PMS.*"', condition)
 
+    def test_spaced_exclusions_are_removed_from_prefix(self):
+        _, rows = color01_rows(
+            [["starts with P ( excluding PANTONE ) and ends with C", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]]
+        )
+        condition = rows[0]["conditions"]["in_color01"]
+        self.assertIn('"^P.*C$"', condition)
+        self.assertIn('"^PANTONE.*"', condition)
+
     def test_multi_character_suffix_is_preserved(self):
         _, rows = color01_rows([["starts with P and ends with 2X", "any value", "any value", "Color01 (uppercase)", "EXAMPLE"]])
         self.assertIn('"^P.*2X$"', rows[0]["conditions"]["in_color01"])

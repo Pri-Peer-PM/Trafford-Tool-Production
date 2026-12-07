@@ -94,7 +94,7 @@ def _parse_condition(clause: ColorClause, original: str) -> None:
         prefix_text = prefix_match.group(1)
         for excluded in re.findall(r"\(\s*excluding\s+([^)]*)\)", prefix_text, flags=re.I):
             clause.exclusions.extend(value.upper() for value in split_value_list(re.sub(r"\band\b", ",", excluded, flags=re.I)))
-        prefix = re.sub(r"\s*\(excluding[^)]*\)", "", prefix_text, flags=re.I)
+        prefix = re.sub(r"\s*\(\s*excluding[^)]*\)", "", prefix_text, flags=re.I)
         clause.prefix = clean_text(prefix).upper()
         clause.suffix = clean_text(prefix_match.group(2)).upper().strip(".")
         suffix = book_suffix(clause.output_book_text)
