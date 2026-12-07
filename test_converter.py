@@ -4,9 +4,11 @@ import os
 import unittest
 from unittest.mock import patch
 
+from openpyxl import Workbook, load_workbook
+
 from app import app
-from color_converter import convert_color_workbook
-from converter import convert_workbook
+from color_converter import convert_color_workbook, parse_color_workbook
+from converter import MAX_WORKBOOK_ROWS, convert_workbook
 from sap_tasks_converter import convert_sap_tasks_workbook
 from supabase_client import SupabaseNotConfigured
 
@@ -80,6 +82,18 @@ class ConverterSmokeTests(unittest.TestCase):
         self.assertEqual(first["status"], "draft")
         self.assertEqual(first["appliesTo"]["clients"], ["acme"])
         self.assertEqual(first["appliesTo"]["sites"], ["9001"])
+
+
+def edited_template(path, edit):
+    wb = load_workbook(path)
+    edit(wb.active)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def color01_rows(trf):
+    return trf["rules"][-1]["actions"][0]["config"]["decisionTable"]["rows"]
 
 
 class ColorConverterTests(unittest.TestCase):
@@ -163,6 +177,78 @@ class ColorConverterTests(unittest.TestCase):
             javascript = handle.read()
         self.assertIn("/api/color/preview", javascript)
         self.assertIn("/api/color/generate", javascript)
+
+
+    def test_incomplete_condition_is_skipped_instead_of_wildcard(self):
+        def edit(ws):
+            ws.cell(2, 1).value = "contains"
+            ws.cell(3, 1).value = "starts with P and ends with"
+
+        trf, preview = convert_color_workbook(edited_template("COLOR-input-template.xlsx", edit), {})
+        self.assertEqual(preview["actionableClauses"], 7)
+        self.assertEqual(preview["warningCount"], 2)
+        rows = color01_rows(trf)
+        self.assertEqual(len(rows), 7)
+        for row in rows[:-1]:
+            self.assertNotEqual(set(row["conditions"].values()), {"-"})
+
+    def test_catchall_row_is_emitted_last(self):
+        def edit(ws):
+            values = [[cell.value for cell in row] for row in ws.iter_rows(min_row=2)]
+            values.insert(0, values.pop())
+            for row_idx, row in enumerate(values, 2):
+                for col_idx, value in enumerate(row, 1):
+                    ws.cell(row_idx, col_idx).value = value
+
+        trf, _ = convert_color_workbook(edited_template("COLOR-input-template.xlsx", edit), {})
+        rows = color01_rows(trf)
+        self.assertIn("CYAN", rows[0]["conditions"]["in_color01"])
+        self.assertEqual(set(rows[-1]["conditions"].values()), {"-"})
+        rule_rows = trf["rules"][-1]["actions"][0]["config"]["ruleTable"]["rowValues"]
+        self.assertTrue(rule_rows[-1]["inputs"][0].startswith("any other value"))
+
+    def test_pantone_extraction_trims_input_and_has_no_implicit_exclusions(self):
+        rows = color01_rows(self.trf)
+        pantone = next(row for row in rows if "out_color_name1" in row["results"] and row["results"]["out_color_name1"].startswith('FEEL:"P "'))
+        self.assertIn('replace(upper case(replace(', pantone["results"]["out_color_name1"])
+        self.assertNotIn("PANTONE", pantone["conditions"]["in_color01"])
+        self.assertNotIn("PMS", pantone["conditions"]["in_color01"])
+
+    def test_explicit_exclusions_and_full_suffix_are_preserved(self):
+        def edit(ws):
+            ws.cell(7, 1).value = "starts with P (excluding PANTONE, PMS) and ends with 2X"
+            ws.cell(7, 5).value = "EXAMPLE BOOK"
+
+        clauses, _, warnings = parse_color_workbook(edited_template("COLOR-input-template.xlsx", edit))
+        clause = next(item for item in clauses if item.row_number == 7)
+        self.assertEqual(warnings, [])
+        self.assertEqual(clause.prefix, "P")
+        self.assertEqual(clause.suffix, "2X")
+        self.assertEqual(clause.exclusions, ["PANTONE", "PMS"])
+        trf, _ = convert_color_workbook(edited_template("COLOR-input-template.xlsx", edit), {})
+        condition = color01_rows(trf)[5]["conditions"]["in_color01"]
+        self.assertIn('"^P.*2X$"', condition)
+        self.assertIn('not(matches(upper case(replace(?, "^\\\\s+|\\\\s+$", "")), "^PANTONE.*"))', condition)
+        self.assertIn('"^PMS.*"', condition)
+
+    def test_sparse_workbook_is_bounded(self):
+        def edit(ws):
+            ws.cell(1000000, 1).value = "contains RED"
+            ws.cell(1000000, 4).value = "RED"
+            ws.cell(1000000, 5).value = "PROCESS"
+
+        _, preview = convert_color_workbook(edited_template("COLOR-input-template.xlsx", edit), {})
+        self.assertEqual(preview["inputRows"], 10)
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Input : Color01", "Input : Ink 1", "Input : Spot Color 1", "OUTPUT : colorName1", "OUTPUT : colorBook1"])
+        for _ in range(MAX_WORKBOOK_ROWS + 1):
+            ws.append(["contains RED", "any value", "any value", "RED", "PROCESS"])
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        with self.assertRaises(ValueError):
+            convert_color_workbook(buffer.getvalue(), {})
 
 
 class SapTasksConverterTests(unittest.TestCase):
@@ -263,6 +349,34 @@ class SapTasksConverterTests(unittest.TestCase):
             javascript = handle.read()
         self.assertIn("/api/sap-tasks/preview", javascript)
         self.assertIn("/api/sap-tasks/generate", javascript)
+
+
+    def test_combined_exists_condition_keeps_all_states(self):
+        def edit(ws):
+            ws.cell(2, 1).value = "empty or exists"
+            ws.delete_rows(3)
+
+        trf, preview = convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
+        self.assertEqual(preview["rows"][0]["states"], ["null", "exists"])
+        rows = trf["rules"][0]["actions"][0]["config"]["decisionTable"]["rows"]
+        self.assertEqual(rows[0]["conditions"]["in_site_id"], "FEEL:? = null")
+        self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
+        self.assertEqual(rows[2]["conditions"]["in_site_id"], "-")
+
+    def test_sap_catchall_row_is_emitted_last(self):
+        def edit(ws):
+            fallback = [cell.value for cell in ws[4]]
+            ws.delete_rows(4)
+            ws.insert_rows(2)
+            for col_idx, value in enumerate(fallback, 1):
+                ws.cell(2, col_idx).value = value
+
+        trf, _ = convert_sap_tasks_workbook(edited_template("SAP-Tasks-input-template.xlsx", edit), {})
+        config = trf["rules"][0]["actions"][0]["config"]
+        conditions = [row["conditions"]["in_site_id"] for row in config["decisionTable"]["rows"]]
+        self.assertEqual(conditions[0], "FEEL:? = null")
+        self.assertEqual(conditions[-1], "-")
+        self.assertEqual(config["ruleTable"]["rowValues"][-1]["inputs"], ["any value"])
 
 
 class ExportConfigApiTests(unittest.TestCase):

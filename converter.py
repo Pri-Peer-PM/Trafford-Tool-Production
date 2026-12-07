@@ -8,6 +8,38 @@ from typing import Dict, List, Optional, Tuple
 from openpyxl import load_workbook
 
 
+MAX_WORKBOOK_ROWS = 5000
+MAX_WORKBOOK_COLUMNS = 200
+
+
+def open_first_sheet(file_bytes: bytes):
+    wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+    return wb, wb[wb.sheetnames[0]]
+
+
+def sheet_header(ws, min_columns: int = 0) -> List:
+    header = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
+    if len(header) > MAX_WORKBOOK_COLUMNS:
+        header = header[:MAX_WORKBOOK_COLUMNS + 1]
+    header = list(header)
+    while header and header[-1] in (None, ""):
+        header.pop()
+    if len(header) > MAX_WORKBOOK_COLUMNS:
+        raise ValueError("The Excel file has more than " + str(MAX_WORKBOOK_COLUMNS) + " header columns.")
+    return header + [None] * (min_columns - len(header))
+
+
+def iter_sheet_rows(ws, max_col: int, min_row: int = 2):
+    data_rows = 0
+    for row_idx, values in enumerate(ws.iter_rows(min_row=min_row, max_col=max_col, values_only=True), min_row):
+        if not any(value not in (None, "") for value in values):
+            continue
+        data_rows += 1
+        if data_rows > MAX_WORKBOOK_ROWS:
+            raise ValueError("The Excel file has more than " + str(MAX_WORKBOOK_ROWS) + " data rows.")
+        yield row_idx, list(values) + [None] * (max_col - len(values))
+
+
 @dataclass
 class Clause:
     row_number: int
@@ -254,14 +286,20 @@ def parse_default_clause(clause: Clause) -> bool:
 
 
 def parse_workbook(file_bytes: bytes) -> Tuple[List[Clause], List[dict], List[str]]:
-    wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
-    ws = wb[wb.sheetnames[0]]
+    wb, ws = open_first_sheet(file_bytes)
+    try:
+        return _parse_rule_rows(ws)
+    finally:
+        wb.close()
+
+
+def _parse_rule_rows(ws) -> Tuple[List[Clause], List[dict], List[str]]:
     clauses: List[Clause] = []
     row_summaries: List[dict] = []
     warnings: List[str] = []
 
-    for row_idx in range(2, ws.max_row + 1):
-        values = [norm_space(ws.cell(row_idx, col).value) for col in range(1, 7)]
+    for row_idx, raw_values in iter_sheet_rows(ws, 6):
+        values = [norm_space(value) for value in raw_values]
         if not any(values):
             continue
         section, input_field, output_field, hubx_field, sample_values, note = values

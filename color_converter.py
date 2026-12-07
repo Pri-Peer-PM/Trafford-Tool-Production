@@ -1,13 +1,21 @@
-import io
 import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
-from openpyxl import load_workbook
-
-from converter import action_config, feel_null, feel_string, field_value_expr, make_rule_shell, norm_space, snake_id
+from converter import (
+    action_config,
+    feel_null,
+    feel_string,
+    field_value_expr,
+    iter_sheet_rows,
+    make_rule_shell,
+    norm_space,
+    open_first_sheet,
+    sheet_header,
+    snake_id,
+)
 
 
 EMPTY_INPUT_CONDITION = r'FEEL:? = null or matches(string(?), "^\\s*$")'
@@ -29,6 +37,7 @@ class ColorClause:
     values: List[str] = field(default_factory=list)
     prefix: str = ""
     suffix: str = ""
+    exclusions: List[str] = field(default_factory=list)
     actionable: bool = True
     warnings: List[str] = field(default_factory=list)
 
@@ -71,50 +80,83 @@ def parse_condition(clause: ColorClause, text: str) -> None:
     if contains_equals:
         clause.mode = "contains_or_equals"
         clause.values = [clean_text(contains_equals.group(1)), clean_text(contains_equals.group(2))]
-        return
+        return validate_condition(clause, original)
 
     prefix_match = re.match(r"^starts\s+with\s+(.+?)\s+and\s+ends\s+with\s+(.+)$", core, re.I)
     if prefix_match:
         clause.mode = "prefix_suffix"
-        prefix = re.sub(r"\s*\(excluding[^)]*\)", "", prefix_match.group(1), flags=re.I)
-        clause.prefix = clean_text(prefix).upper()
-        clause.suffix = clean_text(prefix_match.group(2)).upper().strip(".")[-1:]
+        prefix_text = prefix_match.group(1)
+        exclusion = re.search(r"\(\s*excluding([^)]*)\)", prefix_text, re.I)
+        if exclusion:
+            clause.exclusions = [value.upper() for value in split_exclusions(exclusion.group(1))]
+            prefix_text = prefix_text[: exclusion.start()] + prefix_text[exclusion.end():]
+        clause.prefix = clean_text(prefix_text).upper()
+        clause.suffix = clean_text(prefix_match.group(2)).upper().strip(".")
         suffix = book_suffix(clause.output_book_text)
         if suffix and clause.suffix and suffix != clause.suffix:
             clause.warnings.append(
                 "Row " + str(clause.row_number) + ": condition ends with " + clause.suffix + " but the output book is " + clause.output_book_text + "; using " + suffix + "."
             )
             clause.suffix = suffix
-        return
+        if exclusion and not clause.exclusions:
+            return reject_condition(clause, original)
+        return validate_condition(clause, original)
 
     if lower.startswith("equals "):
         clause.mode = "equals"
         clause.values = split_value_list(core[7:])
-        return
+        return validate_condition(clause, original)
 
     if lower.startswith("contains"):
         clause.mode = "contains"
         body = clean_text(core[len("contains"):])
         clause.values = split_value_list(body)
-        return
+        return validate_condition(clause, original)
 
+    reject_condition(clause, original)
+
+
+def split_exclusions(text: str) -> List[str]:
+    text = re.sub(r"^\s*(values\s+)?(starting|that\s+start|which\s+start)\s+with\s+", "", clean_text(text), flags=re.I)
+    parts = re.split(r"\s*,\s*|\s+or\s+|\s+and\s+", text, flags=re.I)
+    return [clean_text(part).strip(".") for part in parts if clean_text(part).strip(".")]
+
+
+def validate_condition(clause: ColorClause, original: str) -> None:
+    if clause.mode == "prefix_suffix":
+        complete = bool(clause.prefix and clause.suffix)
+    elif clause.mode == "contains_or_equals":
+        complete = len(clause.values) >= 2 and all(clause.values)
+    else:
+        complete = bool(clause.values)
+    if not complete:
+        reject_condition(clause, original)
+
+
+def reject_condition(clause: ColorClause, original: str) -> None:
     clause.mode = "unknown"
     clause.actionable = False
     clause.warnings.append("Row " + str(clause.row_number) + ": could not parse color condition: " + original[:140])
 
 
 def parse_color_workbook(file_bytes: bytes) -> Tuple[List[ColorClause], List[dict], List[str]]:
-    wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
-    ws = wb[wb.sheetnames[0]]
-    headers = [clean_text(ws.cell(1, col).value) for col in range(1, 6)]
+    wb, ws = open_first_sheet(file_bytes)
+    try:
+        return _parse_color_rows(ws)
+    finally:
+        wb.close()
+
+
+def _parse_color_rows(ws) -> Tuple[List[ColorClause], List[dict], List[str]]:
+    headers = [clean_text(value) for value in sheet_header(ws, 5)[:5]]
     if len(headers) < 5 or not headers[0].lower().startswith("input :") or not headers[3].lower().startswith("output :"):
         raise ValueError("The Color Tools workbook must use the COLOR TEMPLATE input/output column layout.")
 
     clauses: List[ColorClause] = []
     row_summaries: List[dict] = []
     warnings: List[str] = []
-    for row_idx in range(2, ws.max_row + 1):
-        values = [clean_text(ws.cell(row_idx, col).value) for col in range(1, 6)]
+    for row_idx, raw_values in iter_sheet_rows(ws, 5):
+        values = [clean_text(value) for value in raw_values]
         if not any(values):
             continue
         clause = ColorClause(row_idx, *values)
@@ -201,9 +243,8 @@ def condition_for_clause(clause: ColorClause) -> str:
     if clause.mode == "prefix_suffix" and clause.prefix and clause.suffix:
         pattern = "^" + regex_literal(clause.prefix) + ".*" + regex_literal(clause.suffix) + "$"
         condition = matcher(TRIMMED_INPUT, pattern)
-        if clause.prefix == "P":
-            condition += " and not(" + matcher(TRIMMED_INPUT, "^PANTONE.*") + ")"
-            condition += " and not(" + matcher(TRIMMED_INPUT, "^PMS.*") + ")"
+        for excluded in clause.exclusions:
+            condition += " and not(" + matcher(TRIMMED_INPUT, "^" + regex_literal(excluded) + ".*") + ")"
         return "FEEL:? != null and " + condition
     return "-"
 
@@ -236,9 +277,7 @@ def pantone_expression(field: str, prefix: str, suffix: str) -> str:
     prefix_regex = regex_literal(prefix)
     suffix_regex = regex_literal(suffix)
     return (
-        'FEEL:"P " + replace(replace(upper case('
-        + field_value_expr(field)
-        + '), "^'
+        'FEEL:"P " + replace(replace(' + trimmed_upper_expr(field) + ', "^'
         + prefix_regex
         + DOUBLE_BACKSLASH
         + 's*", ""), "'
@@ -251,9 +290,12 @@ def pantone_expression(field: str, prefix: str, suffix: str) -> str:
     )
 
 
+def trimmed_upper_expr(field: str) -> str:
+    return 'upper case(replace(' + field_value_expr(field) + ', "^' + DOUBLE_BACKSLASH + 's+|' + DOUBLE_BACKSLASH + 's+$", ""))'
+
+
 def cmyk_expression(field: str) -> str:
-    value = field_value_expr(field)
-    trimmed = 'upper case(replace(' + value + ', "^' + DOUBLE_BACKSLASH + 's+|' + DOUBLE_BACKSLASH + 's+$", ""))'
+    trimmed = trimmed_upper_expr(field)
     return (
         'FEEL:if matches(' + trimmed + ', "^C$") then "CYAN" else if matches(' + trimmed + ', "^M$") then "MAGENTA" else if matches(' + trimmed + ', "^Y$") then "YELLOW" else "BLACK"'
     )
@@ -349,6 +391,10 @@ def input_conditions_for_clause(clause: ColorClause, input_ids: dict) -> dict:
     return conditions
 
 
+def is_catchall_clause(clause: ColorClause, input_ids: dict) -> bool:
+    return all(condition == "-" for condition in input_conditions_for_clause(clause, input_ids).values())
+
+
 def build_color_rule(clauses: List[ColorClause], options: dict, stamp: datetime, rule_id: str, slot: int) -> dict:
     color, ink, spot = slot_fields(slot)
     inputs = [
@@ -368,6 +414,9 @@ def build_color_rule(clauses: List[ColorClause], options: dict, stamp: datetime,
     rows = []
     rule_rows = []
     usable = [clause for clause in clauses if clause.actionable]
+    usable = [clause for clause in usable if not is_catchall_clause(clause, input_ids)] + [
+        clause for clause in usable if is_catchall_clause(clause, input_ids)
+    ]
     for idx, clause in enumerate(usable, 1):
         results = {
             name_id: result_expression(clause, slot),
