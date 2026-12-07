@@ -70,11 +70,14 @@ def states_for_condition(text: str) -> List[str]:
 
 def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[SapTaskInputRow], List[dict], List[str]]:
     sheet_rows = read_first_sheet_rows(file_bytes, max_cols=MAX_TEMPLATE_COLUMNS + 1)
-    headers = list(sheet_rows[0]) if sheet_rows else []
-    while headers and clean_text(headers[-1]) == "":
-        headers.pop()
-    if len(headers) > MAX_TEMPLATE_COLUMNS:
+    width = 0
+    for raw_values in sheet_rows:
+        for col, value in enumerate(raw_values, 1):
+            if clean_text(value) != "":
+                width = max(width, col)
+    if width > MAX_TEMPLATE_COLUMNS:
         raise ValueError("The SAP Tasks workbook has more than " + str(MAX_TEMPLATE_COLUMNS) + " columns.")
+    headers = list(sheet_rows[0][:width]) if sheet_rows else []
     if len(headers) < 2:
         raise ValueError("The SAP Tasks workbook must contain one input column and at least one output column.")
 

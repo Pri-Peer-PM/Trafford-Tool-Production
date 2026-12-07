@@ -367,6 +367,11 @@ class SapTasksReviewFixTests(unittest.TestCase):
         self.assertEqual(rows[-1]["conditions"]["in_site_id"], "-")
         self.assertEqual(config["ruleTable"]["rowValues"][-1]["inputs"], ["any value"])
 
+    def test_populated_column_without_header_is_rejected(self):
+        data = workbook_bytes("SAP-Tasks-input-template.xlsx", {(1, 14): None})
+        with self.assertRaises(ValueError):
+            convert_sap_tasks_workbook(data, {})
+
     def test_too_many_columns_is_rejected(self):
         data = workbook_bytes("SAP-Tasks-input-template.xlsx", {(1, 101): "OUTPUT (SAP Task 101)"})
         with self.assertRaises(ValueError):
