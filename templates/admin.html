@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Trafford Tool Admin</title>
+    <title>Trafford Tool User Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   </head>
   <body>
@@ -11,8 +11,8 @@
       <section class="card admin-card">
         <div class="panel-heading">
           <div>
-            <h2>Export Configuration Admin</h2>
-            <p>Sign in with an approved admin account to add users who can save and restore configurations.</p>
+            <h2>User Management</h2>
+            <p>Create, update, or delete approved users. Users must sign up with their approved email before saving or restoring configurations.</p>
           </div>
         </div>
         <div class="auth-row admin-auth-row">
@@ -22,13 +22,18 @@
           <button class="button secondary" id="adminSignOutButton" type="button" hidden>Sign Out</button>
           <span class="auth-status" id="adminAuthStatus">Sign in as an admin</span>
         </div>
-        <div class="auth-row">
-          <input id="newUserEmail" type="email" placeholder="user@example.com">
-          <button class="button primary" id="addUserButton" type="button">Add User</button>
-          <span class="auth-status" id="addUserStatus"></span>
+        <div class="auth-row user-create-row">
+          <input id="newUserEmail" type="email" placeholder="new-user@example.com">
+          <button class="button primary" id="createUserButton" type="button">Create User</button>
+          <span class="auth-status" id="userActionStatus"></span>
         </div>
         <h3>Approved users</h3>
-        <ul class="admin-user-list" id="approvedUsersList"></ul>
+        <table class="user-table">
+          <thead>
+            <tr><th>Email</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="userTableBody"></tbody>
+        </table>
       </section>
     </main>
     <script src="{{ url_for('static', filename='admin.js') }}" defer></script>

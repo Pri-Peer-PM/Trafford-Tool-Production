@@ -17,6 +17,8 @@ from supabase_client import (
     insert_export_configuration,
     add_export_configuration_user,
     list_export_configuration_users,
+    update_export_configuration_user,
+    delete_export_configuration_user,
 )
 
 app = Flask(__name__)
@@ -195,11 +197,12 @@ def generate():
 
 
 @app.get("/admin")
+@app.get("/admin/users")
 def admin_page():
     return render_template("admin.html")
 
 
-@app.route("/api/admin/export-config-users", methods=["GET", "POST"])
+@app.route("/api/admin/export-config-users", methods=["GET", "POST", "PUT", "DELETE"])
 def admin_export_config_users():
     access_token = bearer_token()
     if not access_token:
@@ -209,10 +212,22 @@ def admin_export_config_users():
             return jsonify({"users": list_export_configuration_users(access_token)})
         data = request.get_json(silent=True) or {}
         email = str(data.get("email", "")).strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            return jsonify({"error": "A valid email address is required."}), 400
-        add_export_configuration_user(email, access_token)
-        return jsonify({"ok": True, "email": email}), 201
+        if request.method == "POST":
+            if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+                return jsonify({"error": "A valid email address is required."}), 400
+            add_export_configuration_user(email, access_token)
+            return jsonify({"ok": True, "email": email}), 201
+        if request.method == "PUT":
+            old_email = str(data.get("old_email", "")).strip().lower()
+            new_email = str(data.get("new_email", "")).strip().lower()
+            if not old_email or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", new_email):
+                return jsonify({"error": "A valid existing and replacement email address are required."}), 400
+            update_export_configuration_user(old_email, new_email, access_token)
+            return jsonify({"ok": True, "email": new_email})
+        if not email:
+            return jsonify({"error": "An email address is required."}), 400
+        delete_export_configuration_user(email, access_token)
+        return jsonify({"ok": True, "email": email})
     except SupabaseAccessDenied:
         return jsonify({"error": "This Supabase user is not an export configuration admin."}), 403
     except SupabaseNotConfigured as exc:

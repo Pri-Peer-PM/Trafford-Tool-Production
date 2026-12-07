@@ -5,9 +5,9 @@ const adminSignInButton = document.getElementById('adminSignInButton');
 const adminSignOutButton = document.getElementById('adminSignOutButton');
 const adminAuthStatus = document.getElementById('adminAuthStatus');
 const newUserEmail = document.getElementById('newUserEmail');
-const addUserButton = document.getElementById('addUserButton');
-const addUserStatus = document.getElementById('addUserStatus');
-const approvedUsersList = document.getElementById('approvedUsersList');
+const createUserButton = document.getElementById('createUserButton');
+const userActionStatus = document.getElementById('userActionStatus');
+const userTableBody = document.getElementById('userTableBody');
 let config = null;
 
 function setStatus(element, text, type = '') {
@@ -58,7 +58,8 @@ async function validToken() {
   if (!session.refresh_token) { localStorage.removeItem(SESSION_KEY); updateUi(); return null; }
   try {
     const refreshed = await authRequest('/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
-    return writeSession(refreshed).access_token;
+    const stored = writeSession(refreshed);
+    return stored ? stored.access_token : null;
   } catch (error) {
     localStorage.removeItem(SESSION_KEY); updateUi(); return null;
   }
@@ -69,21 +70,44 @@ async function apiRequest(path, options = {}) {
   const headers = Object.assign({}, options.headers || {}, { Authorization: 'Bearer ' + token });
   const response = await fetch(path, Object.assign({}, options, { headers }));
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'Admin request failed');
+  if (!response.ok) throw new Error(result.error || 'User management request failed');
   return result;
 }
+function emptyUsers(message) {
+  userTableBody.innerHTML = '';
+  const row = document.createElement('tr');
+  const cell = document.createElement('td');
+  cell.colSpan = 2;
+  cell.textContent = message;
+  row.appendChild(cell);
+  userTableBody.appendChild(row);
+}
 function renderUsers(users) {
-  approvedUsersList.innerHTML = '';
-  if (!users.length) {
-    const item = document.createElement('li');
-    item.textContent = 'No approved users found.';
-    approvedUsersList.appendChild(item);
-    return;
-  }
+  userTableBody.innerHTML = '';
+  if (!users.length) { emptyUsers('No approved users found.'); return; }
   users.forEach((user) => {
-    const item = document.createElement('li');
-    item.textContent = user.email;
-    approvedUsersList.appendChild(item);
+    const row = document.createElement('tr');
+    const emailCell = document.createElement('td');
+    const actionsCell = document.createElement('td');
+    const input = document.createElement('input');
+    input.type = 'email';
+    input.value = user.email;
+    const updateButton = document.createElement('button');
+    updateButton.className = 'button secondary compact';
+    updateButton.type = 'button';
+    updateButton.textContent = 'Update';
+    updateButton.addEventListener('click', () => updateUser(user.email, input.value));
+    const deleteButton = document.createElement('button');
+    deleteButton.className = 'button danger compact';
+    deleteButton.type = 'button';
+    deleteButton.textContent = 'Delete';
+    deleteButton.addEventListener('click', () => deleteUser(user.email));
+    emailCell.appendChild(input);
+    actionsCell.appendChild(updateButton);
+    actionsCell.appendChild(deleteButton);
+    row.appendChild(emailCell);
+    row.appendChild(actionsCell);
+    userTableBody.appendChild(row);
   });
 }
 async function loadUsers() {
@@ -92,7 +116,7 @@ async function loadUsers() {
     renderUsers(result.users || []);
     setStatus(adminAuthStatus, 'Signed in as an admin.', 'success');
   } catch (error) {
-    renderUsers([]);
+    emptyUsers('Unable to load users.');
     setStatus(adminAuthStatus, error.message, 'error');
   }
 }
@@ -115,14 +139,14 @@ async function signOut() {
   const token = await validToken();
   if (token) { try { await authRequest('/logout', {}, token); } catch (error) {} }
   localStorage.removeItem(SESSION_KEY);
-  renderUsers([]);
+  emptyUsers('Sign in to view users.');
   updateUi();
   setStatus(adminAuthStatus, 'Signed out.', 'success');
 }
-async function addUser() {
+async function createUser() {
   const email = newUserEmail.value.trim();
-  if (!email) { setStatus(addUserStatus, 'Enter an email address.', 'error'); return; }
-  addUserButton.disabled = true;
+  if (!email) { setStatus(userActionStatus, 'Enter an email address.', 'error'); return; }
+  createUserButton.disabled = true;
   try {
     await apiRequest('/api/admin/export-config-users', {
       method: 'POST',
@@ -130,17 +154,46 @@ async function addUser() {
       body: JSON.stringify({ email })
     });
     newUserEmail.value = '';
-    setStatus(addUserStatus, 'User approved.', 'success');
+    setStatus(userActionStatus, 'User created.', 'success');
     await loadUsers();
   } catch (error) {
-    setStatus(addUserStatus, error.message, 'error');
+    setStatus(userActionStatus, error.message, 'error');
   } finally {
-    addUserButton.disabled = false;
+    createUserButton.disabled = false;
+  }
+}
+async function updateUser(oldEmail, newEmail) {
+  if (!newEmail.trim()) { setStatus(userActionStatus, 'Enter a replacement email address.', 'error'); return; }
+  try {
+    await apiRequest('/api/admin/export-config-users', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ old_email: oldEmail, new_email: newEmail.trim() })
+    });
+    setStatus(userActionStatus, 'User updated.', 'success');
+    await loadUsers();
+  } catch (error) {
+    setStatus(userActionStatus, error.message, 'error');
+  }
+}
+async function deleteUser(email) {
+  if (!confirm('Delete access for ' + email + '?')) return;
+  try {
+    await apiRequest('/api/admin/export-config-users', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    setStatus(userActionStatus, 'User deleted.', 'success');
+    await loadUsers();
+  } catch (error) {
+    setStatus(userActionStatus, error.message, 'error');
   }
 }
 
 adminSignInButton.addEventListener('click', signIn);
 adminSignOutButton.addEventListener('click', signOut);
-addUserButton.addEventListener('click', addUser);
+createUserButton.addEventListener('click', createUser);
+emptyUsers('Sign in to view users.');
 updateUi();
 if (readSession()) loadUsers();

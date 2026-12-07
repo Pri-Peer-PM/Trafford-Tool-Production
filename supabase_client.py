@@ -109,3 +109,23 @@ def list_export_configuration_users(access_token):
     except json.JSONDecodeError:
         rows = []
     return rows if isinstance(rows, list) else []
+
+
+def update_export_configuration_user(old_email, new_email, access_token):
+    supabase_request(
+        "POST",
+        "/rest/v1/rpc/update_export_config_user",
+        access_token,
+        SupabaseAdminError,
+        {"old_email": old_email, "new_email": new_email},
+    )
+
+
+def delete_export_configuration_user(email, access_token):
+    query = urllib.parse.urlencode({"email": "eq." + email})
+    supabase_request(
+        "DELETE",
+        "/rest/v1/export_config_allowed_users?" + query,
+        access_token,
+        SupabaseAdminError,
+    )

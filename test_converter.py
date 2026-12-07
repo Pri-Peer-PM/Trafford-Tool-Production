@@ -153,7 +153,7 @@ class ExportConfigApiTests(unittest.TestCase):
     def test_admin_page_is_available(self):
         response = self.client.get("/admin")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Export Configuration Admin", response.data)
+        self.assertIn(b"User Management", response.data)
 
     def test_admin_users_requires_authentication(self):
         response = self.client.get("/api/admin/export-config-users")
@@ -168,6 +168,37 @@ class ExportConfigApiTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 201)
         add_user.assert_called_once_with("newuser@example.com", "test-user-token")
+
+
+    def test_admin_update_user_success(self):
+        with patch("app.update_export_configuration_user") as update_user:
+            response = self.client.put(
+                "/api/admin/export-config-users",
+                json={"old_email": "old@example.com", "new_email": "NEW@example.com"},
+                headers=self.auth_headers,
+            )
+        self.assertEqual(response.status_code, 200)
+        update_user.assert_called_once_with("old@example.com", "new@example.com", "test-user-token")
+
+    def test_admin_delete_user_success(self):
+        with patch("app.delete_export_configuration_user") as delete_user:
+            response = self.client.delete(
+                "/api/admin/export-config-users",
+                json={"email": "USER@example.com"},
+                headers=self.auth_headers,
+            )
+        self.assertEqual(response.status_code, 200)
+        delete_user.assert_called_once_with("user@example.com", "test-user-token")
+
+    def test_user_management_ui_is_present(self):
+        response = self.client.get("/admin/users")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"User Management", response.data)
+        self.assertIn(b"createUserButton", response.data)
+        with open("static/admin.js", encoding="utf-8") as handle:
+            javascript = handle.read()
+        self.assertIn("updateUser", javascript)
+        self.assertIn("deleteUser", javascript)
 
     def test_import_configuration_ui_is_present(self):
         with open("templates/index.html", encoding="utf-8") as handle:
