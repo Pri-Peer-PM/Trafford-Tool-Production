@@ -394,6 +394,12 @@ class SapTasksConverterReviewFixTests(unittest.TestCase):
         self.assertEqual(rows[1]["conditions"]["in_site_id"], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
         self.assertEqual(rows[2]["results"]["out_sap_task_1"], 'FEEL:"Review"')
 
+    def test_values_in_unlabeled_trailing_column_are_rejected(self):
+        rows = [list(row) for row in self.rows]
+        rows[2] = rows[2] + ["Extra Task"]
+        with self.assertRaisesRegex(ValueError, "Row 3 has a value in column 15 but that column has no OUTPUT header"):
+            self.convert_rows(rows)
+
     def test_catchall_row_is_evaluated_last_when_sorted_first(self):
         header, empty_row, exists_row, fallback = self.rows
         trf, _ = self.convert_rows([header, fallback, empty_row, exists_row])

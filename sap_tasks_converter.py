@@ -85,7 +85,7 @@ def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[Sa
             raise ValueError("The SAP Tasks workbook must contain one input column and at least one output column.")
         if len(header) - 1 > MAX_SAP_OUTPUT_COLUMNS:
             raise ValueError("The SAP Tasks workbook can contain at most " + str(MAX_SAP_OUTPUT_COLUMNS) + " output columns.")
-        sheet_rows = bounded_sheet_rows(ws, "SAP Tasks", min_row=2, max_col=len(header))
+        sheet_rows = bounded_sheet_rows(ws, "SAP Tasks", min_row=2, max_col=MAX_SAP_OUTPUT_COLUMNS + 2)
         return parse_sap_tasks_rows(header, sheet_rows)
     finally:
         wb.close()
@@ -101,6 +101,9 @@ def parse_sap_tasks_rows(header: List, sheet_rows) -> Tuple[str, List[str], List
 
     for row_idx, raw_values in enumerate(sheet_rows, 2):
         raw_values = list(raw_values) + [None] * (column_count - len(raw_values))
+        for col_idx, value in enumerate(raw_values[column_count:], column_count + 1):
+            if norm_space(value):
+                raise ValueError("Row " + str(row_idx) + " has a value in column " + str(col_idx) + " but that column has no OUTPUT header.")
         condition_text = clean_text(raw_values[0])
         values = [norm_space(value) for value in raw_values[1:column_count]]
         if not condition_text and not any(values):
