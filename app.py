@@ -6,6 +6,7 @@ from datetime import datetime
 from flask import Flask, jsonify, render_template, request, send_file
 
 from converter import convert_workbook
+from supabase_client import SupabaseInsertError, SupabaseNotConfigured, insert_export_configuration
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024
@@ -25,9 +26,52 @@ def request_options():
     return {key: request.form.get(key, "") for key in keys}
 
 
+CONFIG_FIELDS = [
+    "client_name",
+    "client_key",
+    "site_code",
+    "site_name",
+    "rule_prefix",
+    "status",
+    "exported_by",
+]
+
+
+def validated_export_config(data):
+    if not isinstance(data, dict):
+        raise ValueError("A JSON configuration object is required.")
+    payload = {}
+    for field in CONFIG_FIELDS:
+        value = str(data.get(field, "")).strip()
+        if not value:
+            raise ValueError(field.replace("_", " ").title() + " is required.")
+        if len(value) > 200:
+            raise ValueError(field.replace("_", " ").title() + " must be 200 characters or fewer.")
+        payload[field] = value
+    return payload
+
+
 @app.get("/")
 def index():
     return render_template("index.html")
+
+
+@app.post("/api/export-config")
+def save_export_config():
+    data = request.get_json(silent=True) or request.form.to_dict()
+    try:
+        payload = validated_export_config(data)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    try:
+        record = insert_export_configuration(payload)
+    except SupabaseNotConfigured as exc:
+        return jsonify({"error": str(exc)}), 503
+    except SupabaseInsertError as exc:
+        app.logger.error("Supabase export configuration save failed: %s", exc)
+        return jsonify({"error": "Unable to save the export configuration."}), 502
+    return jsonify({"ok": True, "record": record}), 201
 
 
 @app.get("/sample-input")

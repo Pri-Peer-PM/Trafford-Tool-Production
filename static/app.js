@@ -12,6 +12,8 @@ const rulesTable = document.getElementById('rulesTable');
 const resultsSubtitle = document.getElementById('resultsSubtitle');
 const jsonPanel = document.getElementById('jsonPanel');
 const jsonPreview = document.getElementById('jsonPreview');
+const saveConfigButton = document.getElementById('saveConfigButton');
+const saveStatus = document.getElementById('saveStatus');
 
 function setStatus(text, type = '') {
   statusMessage.textContent = text;
@@ -111,6 +113,42 @@ function renderSummary(data) {
   }
 }
 
+
+function exportConfigPayload() {
+  return Object.fromEntries(new FormData(document.getElementById('configForm')).entries());
+}
+
+function setSaveStatus(text, type = '') {
+  saveStatus.textContent = text;
+  saveStatus.className = 'save-status ' + type;
+}
+
+async function saveConfiguration() {
+  const payload = exportConfigPayload();
+  const missing = Object.entries(payload).find(([, value]) => !String(value).trim());
+  if (missing) {
+    setSaveStatus('All configuration fields are required.', 'error');
+    return;
+  }
+  saveConfigButton.disabled = true;
+  setSaveStatus('Saving…');
+  try {
+    const response = await fetch('/api/export-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Configuration save failed');
+    setSaveStatus('Saved to Supabase.', 'success');
+    setStatus('Export configuration saved to Supabase.', 'success');
+  } catch (error) {
+    setSaveStatus(error.message, 'error');
+  } finally {
+    saveConfigButton.disabled = false;
+  }
+}
+
 async function previewRules() {
   const data = formDataWithFile();
   if (!data) return;
@@ -171,6 +209,7 @@ function escapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 
+saveConfigButton.addEventListener('click', saveConfiguration);
 previewButton.addEventListener('click', previewRules);
 downloadButton.addEventListener('click', downloadTrf);
 downloadTopButton.addEventListener('click', downloadTrf);

@@ -56,7 +56,21 @@ Rows containing `no rule required` or `no action required` are skipped. Malforme
 
 ## Production deployment
 
-The app exposes a Flask WSGI `app` in `app.py`, so Vercel can deploy it directly with the Python runtime and route all requests through a production function. No client secrets or environment variables are required.
+The app exposes a Flask WSGI `app` in `app.py`, so Vercel can deploy it directly with the Python runtime and route all requests through a production function. The conversion feature requires no secrets. Supabase environment variables are required only when using Save Configuration.
+
+
+## Supabase configuration saving
+
+The Export Configuration panel includes a Save Configuration button. Each click appends a new history row to Supabase; existing rows are not overwritten.
+
+1. Open the Supabase SQL editor for your project.
+2. Run `supabase/migrations/001_create_export_configurations.sql`.
+3. Configure these server-side environment variables:
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY` (recommended) or `SUPABASE_ANON_KEY`
+   - `SUPABASE_TABLE` (optional; defaults to `export_configurations`)
+
+Keep the service-role key server-side only. It must never be placed in browser JavaScript or committed to either repository.
 
 ## Output
 

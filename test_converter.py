@@ -1,7 +1,10 @@
 import json
 import unittest
+from unittest.mock import patch
 
+from app import app
 from converter import convert_workbook
+from supabase_client import SupabaseNotConfigured
 
 
 class ConverterSmokeTests(unittest.TestCase):
@@ -73,6 +76,42 @@ class ConverterSmokeTests(unittest.TestCase):
         self.assertEqual(first["status"], "draft")
         self.assertEqual(first["appliesTo"]["clients"], ["acme"])
         self.assertEqual(first["appliesTo"]["sites"], ["9001"])
+
+
+class ExportConfigApiTests(unittest.TestCase):
+    def setUp(self):
+        app.config["TESTING"] = True
+        self.client = app.test_client()
+        self.payload = {
+            "client_name": "Example Client",
+            "client_key": "exampleclient",
+            "site_code": "0001",
+            "site_name": "Example Site 0001",
+            "rule_prefix": "TEST",
+            "status": "approved",
+            "exported_by": "user@example.com",
+        }
+
+    def test_save_configuration_success(self):
+        with patch("app.insert_export_configuration", return_value={"id": "test-id", **self.payload}):
+            response = self.client.post("/api/export-config", json=self.payload)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.get_json()["ok"])
+        self.assertEqual(response.get_json()["record"]["client_key"], "exampleclient")
+
+    def test_save_configuration_rejects_missing_fields(self):
+        payload = dict(self.payload)
+        payload["exported_by"] = ""
+        with patch("app.insert_export_configuration") as insert:
+            response = self.client.post("/api/export-config", json=payload)
+        self.assertEqual(response.status_code, 400)
+        insert.assert_not_called()
+
+    def test_save_configuration_reports_missing_supabase_configuration(self):
+        with patch("app.insert_export_configuration", side_effect=SupabaseNotConfigured("Supabase is not configured on the server")):
+            response = self.client.post("/api/export-config", json=self.payload)
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("not configured", response.get_json()["error"])
 
 
 if __name__ == "__main__":
