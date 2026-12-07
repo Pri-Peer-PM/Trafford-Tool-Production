@@ -268,6 +268,13 @@ def pantone_expression(field: str, prefix: str, suffix: str) -> str:
     )
 
 
+def pantone_output_suffix(clause: ColorClause) -> str:
+    match = re.search(r"\+\s*space\s*\+\s*([A-Za-z0-9]+)\s*$", clean_text(clause.output_name_text))
+    if match:
+        return match.group(1).upper()
+    return book_suffix(clause.output_book_text) or clause.suffix or "C"
+
+
 def cmyk_expression(field: str) -> str:
     value = field_value_expr(field)
     trimmed = 'upper case(replace(' + value + ', "^' + DOUBLE_BACKSLASH + 's+|' + DOUBLE_BACKSLASH + 's+$", ""))'
@@ -284,7 +291,7 @@ def result_expression(clause: ColorClause, slot: int) -> str:
     if kind == "cmyk_map":
         return cmyk_expression(field)
     if kind == "pantone_extract":
-        return pantone_expression(field, clause.prefix or "P", clause.suffix or book_suffix(clause.output_book_text) or "C")
+        return pantone_expression(field, clause.prefix or "P", pantone_output_suffix(clause))
     if kind == "uppercase_source":
         return "FEEL:upper case(" + field_value_expr(field) + ")"
     return feel_string(clean_text(clause.output_name_text).upper())
@@ -320,7 +327,7 @@ def human_output_name(clause: ColorClause, slot: int) -> str:
     if kind == "cmyk_map":
         return "assign CYAN if C, MAGENTA if M, YELLOW if Y, BLACK if K"
     if kind == "pantone_extract":
-        suffix = clause.suffix or book_suffix(clause.output_book_text) or "C"
+        suffix = pantone_output_suffix(clause)
         return "P + space + middle content extracted from " + field + " + space + " + suffix
     if kind == "uppercase_source":
         return field + " (uppercase)"

@@ -524,6 +524,14 @@ class ColorReviewFixTests(unittest.TestCase):
         self.assertEqual(preview["warningCount"], 1)
         self.assertIn('"^P.*C$"', rows[0]["conditions"]["in_color01"])
 
+    def test_pantone_extraction_uses_output_suffix(self):
+        _, rows = color01_rows(
+            [["starts with P and ends with 2C", "any value", "any value", "P + space + middle content extracted from Color01 + space + C", "EXAMPLE C"]]
+        )
+        self.assertIn('"^P.*2C$"', rows[0]["conditions"]["in_color01"])
+        expression = rows[0]["results"]["out_color_name1"]
+        self.assertTrue(expression.endswith('"\\\\s*C$", "") + " C"'), expression)
+
     def test_sparse_workbook_is_rejected(self):
         wb = Workbook()
         ws = wb.active
