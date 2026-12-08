@@ -45,8 +45,23 @@ function sapTasksFormDataWithFile() {
   return data;
 }
 
+const initialSapTasksPreview = { subtitle: sapTasksResultsSubtitle.textContent, table: sapTasksRulesTable.innerHTML };
+
+function resetSapTasksPreview() {
+  ['Rows', 'Actionable', 'Rules', 'Warnings'].forEach(name => {
+    document.getElementById('sapTasksStat' + name).textContent = '0';
+  });
+  sapTasksResultsSubtitle.textContent = initialSapTasksPreview.subtitle;
+  sapTasksRulesTable.innerHTML = initialSapTasksPreview.table;
+  sapTasksWarningsPanel.classList.add('hidden');
+  sapTasksWarningsList.innerHTML = '';
+  sapTasksJsonPanel.classList.add('hidden');
+  sapTasksJsonPreview.textContent = '';
+}
+
 function updateSapTasksFileName(file) {
   sapTasksFileName.textContent = file ? file.name : 'No file selected';
+  resetSapTasksPreview();
 }
 
 function renderSapTasksSummary(data) {

@@ -45,8 +45,23 @@ function colorFormDataWithFile() {
   return data;
 }
 
+const initialColorPreview = { subtitle: colorResultsSubtitle.textContent, table: colorRulesTable.innerHTML };
+
+function resetColorPreview() {
+  ['Rows', 'Actionable', 'Rules', 'Warnings'].forEach(name => {
+    document.getElementById('colorStat' + name).textContent = '0';
+  });
+  colorResultsSubtitle.textContent = initialColorPreview.subtitle;
+  colorRulesTable.innerHTML = initialColorPreview.table;
+  colorWarningsPanel.classList.add('hidden');
+  colorWarningsList.innerHTML = '';
+  colorJsonPanel.classList.add('hidden');
+  colorJsonPreview.textContent = '';
+}
+
 function updateColorFileName(file) {
   colorFileName.textContent = file ? file.name : 'No file selected';
+  resetColorPreview();
 }
 
 function renderColorSummary(data) {

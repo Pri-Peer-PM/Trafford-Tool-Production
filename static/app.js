@@ -76,8 +76,23 @@ function formDataWithFile() {
   return data;
 }
 
+const initialPreview = { subtitle: resultsSubtitle.textContent, table: rulesTable.innerHTML };
+
+function resetPreview() {
+  ['Rows', 'Actionable', 'Rules', 'Warnings'].forEach(name => {
+    document.getElementById('stat' + name).textContent = '0';
+  });
+  resultsSubtitle.textContent = initialPreview.subtitle;
+  rulesTable.innerHTML = initialPreview.table;
+  warningsPanel.classList.add('hidden');
+  warningsList.innerHTML = '';
+  jsonPanel.classList.add('hidden');
+  jsonPreview.textContent = '';
+}
+
 function updateFileName(file) {
   fileName.textContent = file ? file.name : 'No file selected';
+  resetPreview();
 }
 
 fileInput.addEventListener('change', () => {
