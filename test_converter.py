@@ -589,7 +589,12 @@ class SapTasksReviewFixTests(unittest.TestCase):
 
         self.assertEqual(states_for_condition("exists and is not blank"), ["exists"])
         self.assertEqual(states_for_condition("exists and isn't empty"), ["exists"])
-        self.assertEqual(states_for_condition("non-empty"), [])
+        self.assertEqual(states_for_condition("non-empty"), ["exists"])
+        self.assertEqual(states_for_condition("not empty"), ["exists"])
+        self.assertEqual(states_for_condition("is not blank"), ["exists"])
+        self.assertEqual(states_for_condition("isn't empty"), ["exists"])
+        self.assertEqual(states_for_condition("empty or not empty"), ["null", "exists"])
+        self.assertEqual(states_for_condition("not exists"), [])
         self.assertEqual(states_for_condition("Site No. exists"), ["exists"])
         self.assertEqual(states_for_condition("exists and isn\u2019t blank"), ["exists"])
         self.assertEqual(states_for_condition("Site T exists"), ["exists"])

@@ -62,6 +62,9 @@ def states_for_condition(text: str) -> List[str]:
         return ["catchall"]
     tokens = compact.split()
     words = [word for idx, word in enumerate(tokens) if idx == 0 or tokens[idx - 1] not in NEGATIONS]
+    negated = {word for idx, word in enumerate(tokens) if idx > 0 and tokens[idx - 1] in NEGATIONS}
+    if negated & {"empty", "blank", "whitespace"} and "exists" not in negated:
+        words.append("exists")
     has_empty = "empty" in words
     has_blank = "blank" in words
     has_whitespace = "whitespace" in words
