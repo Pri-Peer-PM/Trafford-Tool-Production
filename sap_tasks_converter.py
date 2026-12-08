@@ -21,6 +21,8 @@ from converter import (
     whitespace_condition,
 )
 
+NEGATIONS = {"not", "non", "t"}
+
 
 @dataclass
 class SapTaskInputRow:
@@ -59,7 +61,7 @@ def states_for_condition(text: str) -> List[str]:
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     tokens = compact.split()
-    words = [word for idx, word in enumerate(tokens) if idx == 0 or tokens[idx - 1] not in {"not", "non"}]
+    words = [word for idx, word in enumerate(tokens) if idx == 0 or tokens[idx - 1] not in NEGATIONS]
     has_empty = "empty" in words
     has_blank = "blank" in words
     has_whitespace = "whitespace" in words
@@ -79,18 +81,27 @@ def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[Sa
     wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
     ws = wb[wb.sheetnames[0]]
     check_sheet_bounds(ws, MAX_SHEET_COLUMNS)
-    if ws.max_column < 2:
+    headers = [clean_text(ws.cell(1, col).value) for col in range(1, ws.max_column + 1)]
+    while headers and not headers[-1]:
+        headers.pop()
+    column_count = len(headers)
+    if column_count < 2:
         raise ValueError("The SAP Tasks workbook must contain one input column and at least one output column.")
 
-    input_field = parse_input_header(ws.cell(1, 1).value)
-    output_fields = [parse_output_header(ws.cell(1, col).value) for col in range(2, ws.max_column + 1)]
+    input_field = parse_input_header(headers[0])
+    output_fields = [parse_output_header(value) for value in headers[1:]]
     rows: List[SapTaskInputRow] = []
     row_summaries: List[dict] = []
     warnings: List[str] = []
 
     for row_idx in range(2, ws.max_row + 1):
+        unlabeled = [col for col in range(column_count + 1, ws.max_column + 1) if clean_text(ws.cell(row_idx, col).value)]
+        if unlabeled:
+            raise ValueError(
+                "Row " + str(row_idx) + " has a value in column " + str(unlabeled[0]) + ", which has no 'OUTPUT (...)' header."
+            )
         condition_text = clean_text(ws.cell(row_idx, 1).value)
-        values = [norm_space(ws.cell(row_idx, col).value) for col in range(2, ws.max_column + 1)]
+        values = [norm_space(ws.cell(row_idx, col).value) for col in range(2, column_count + 1)]
         if not condition_text and not any(values):
             continue
         outputs = dict(zip(output_fields, values))
