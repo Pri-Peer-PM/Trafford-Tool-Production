@@ -22,6 +22,7 @@ from converter import (
 )
 
 NEGATIONS = {"not", "non"}
+STATE_WORDS = {"empty", "blank", "whitespace", "exists"}
 
 
 @dataclass
@@ -57,14 +58,16 @@ def parse_output_header(value: str) -> str:
 
 def states_for_condition(text: str) -> List[str]:
     value = clean_text(text).lower()
-    compact = re.sub(r"[^a-z]+", " ", re.sub(r"n['\u2019]t\b", " not", value))
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
-    tokens = compact.split()
-    words = [word for idx, word in enumerate(tokens) if idx == 0 or tokens[idx - 1] not in NEGATIONS]
-    negated = {word for idx, word in enumerate(tokens) if idx > 0 and tokens[idx - 1] in NEGATIONS}
-    if negated & {"empty", "blank", "whitespace"} and "exists" not in negated:
-        words.append("exists")
+    words = []
+    for part in re.split(r",|/|\bor\b", re.sub(r"n['\u2019]t\b", " not", value)):
+        tokens = re.sub(r"[^a-z]+", " ", part).split()
+        kept = [word for idx, word in enumerate(tokens) if idx == 0 or tokens[idx - 1] not in NEGATIONS]
+        negated = set(tokens[idx] for idx in range(1, len(tokens)) if tokens[idx - 1] in NEGATIONS)
+        if not set(kept) & STATE_WORDS and negated & {"empty", "blank", "whitespace"}:
+            kept.append("exists")
+        words.extend(kept)
     has_empty = "empty" in words
     has_blank = "blank" in words
     has_whitespace = "whitespace" in words
