@@ -7,7 +7,7 @@ from typing import List, Optional, Tuple
 
 from openpyxl import load_workbook
 
-from converter import action_config, feel_null, feel_string, field_value_expr, make_rule_shell, norm_space, snake_id
+from converter import action_config, check_sheet_bounds, feel_null, feel_string, field_value_expr, make_rule_shell, norm_space, snake_id
 
 
 EMPTY_INPUT_CONDITION = r'FEEL:? = null or matches(string(?), "^\\s*$")'
@@ -29,6 +29,7 @@ class ColorClause:
     values: List[str] = field(default_factory=list)
     prefix: str = ""
     suffix: str = ""
+    exclusions: List[str] = field(default_factory=list)
     actionable: bool = True
     warnings: List[str] = field(default_factory=list)
 
@@ -62,8 +63,22 @@ def book_suffix(book: str) -> str:
     return ""
 
 
+def mark_unparsed(clause: ColorClause, original: str) -> None:
+    clause.mode = "unknown"
+    clause.actionable = False
+    clause.warnings.append("Row " + str(clause.row_number) + ": could not parse color condition: " + original[:140])
+
+
 def parse_condition(clause: ColorClause, text: str) -> None:
     original = clean_text(text)
+    _parse_condition(clause, original)
+    if clause.mode == "prefix_suffix" and not (clause.prefix and clause.suffix):
+        mark_unparsed(clause, original)
+    elif clause.mode in {"equals", "contains", "contains_or_equals"} and not clause.values:
+        mark_unparsed(clause, original)
+
+
+def _parse_condition(clause: ColorClause, original: str) -> None:
     core = re.sub(r"\s*\(case-insensitive\)\s*$", "", original, flags=re.I).strip()
     lower = core.lower()
 
@@ -76,11 +91,14 @@ def parse_condition(clause: ColorClause, text: str) -> None:
     prefix_match = re.match(r"^starts\s+with\s+(.+?)\s+and\s+ends\s+with\s+(.+)$", core, re.I)
     if prefix_match:
         clause.mode = "prefix_suffix"
-        prefix = re.sub(r"\s*\(excluding[^)]*\)", "", prefix_match.group(1), flags=re.I)
+        prefix_text = prefix_match.group(1)
+        for excluded in re.findall(r"\(\s*excluding\s+([^)]*)\)", prefix_text, flags=re.I):
+            clause.exclusions.extend(value.upper() for value in split_value_list(re.sub(r"\band\b", ",", excluded, flags=re.I)))
+        prefix = re.sub(r"\s*\(\s*excluding[^)]*\)", "", prefix_text, flags=re.I)
         clause.prefix = clean_text(prefix).upper()
-        clause.suffix = clean_text(prefix_match.group(2)).upper().strip(".")[-1:]
+        clause.suffix = clean_text(prefix_match.group(2)).upper().strip(".")
         suffix = book_suffix(clause.output_book_text)
-        if suffix and clause.suffix and suffix != clause.suffix:
+        if suffix and clause.suffix and not clause.suffix.endswith(suffix):
             clause.warnings.append(
                 "Row " + str(clause.row_number) + ": condition ends with " + clause.suffix + " but the output book is " + clause.output_book_text + "; using " + suffix + "."
             )
@@ -98,14 +116,13 @@ def parse_condition(clause: ColorClause, text: str) -> None:
         clause.values = split_value_list(body)
         return
 
-    clause.mode = "unknown"
-    clause.actionable = False
-    clause.warnings.append("Row " + str(clause.row_number) + ": could not parse color condition: " + original[:140])
+    mark_unparsed(clause, original)
 
 
 def parse_color_workbook(file_bytes: bytes) -> Tuple[List[ColorClause], List[dict], List[str]]:
     wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
     ws = wb[wb.sheetnames[0]]
+    check_sheet_bounds(ws)
     headers = [clean_text(ws.cell(1, col).value) for col in range(1, 6)]
     if len(headers) < 5 or not headers[0].lower().startswith("input :") or not headers[3].lower().startswith("output :"):
         raise ValueError("The Color Tools workbook must use the COLOR TEMPLATE input/output column layout.")
@@ -201,9 +218,8 @@ def condition_for_clause(clause: ColorClause) -> str:
     if clause.mode == "prefix_suffix" and clause.prefix and clause.suffix:
         pattern = "^" + regex_literal(clause.prefix) + ".*" + regex_literal(clause.suffix) + "$"
         condition = matcher(TRIMMED_INPUT, pattern)
-        if clause.prefix == "P":
-            condition += " and not(" + matcher(TRIMMED_INPUT, "^PANTONE.*") + ")"
-            condition += " and not(" + matcher(TRIMMED_INPUT, "^PMS.*") + ")"
+        for excluded in clause.exclusions:
+            condition += " and not(" + matcher(TRIMMED_INPUT, "^" + regex_literal(excluded) + ".*") + ")"
         return "FEEL:? != null and " + condition
     return "-"
 
@@ -235,10 +251,11 @@ def output_kind(clause: ColorClause) -> str:
 def pantone_expression(field: str, prefix: str, suffix: str) -> str:
     prefix_regex = regex_literal(prefix)
     suffix_regex = regex_literal(suffix)
+    trimmed = 'upper case(replace(' + field_value_expr(field) + ', "^' + DOUBLE_BACKSLASH + 's+|' + DOUBLE_BACKSLASH + 's+$", ""))'
     return (
-        'FEEL:"P " + replace(replace(upper case('
-        + field_value_expr(field)
-        + '), "^'
+        'FEEL:"P " + replace(replace('
+        + trimmed
+        + ', "^'
         + prefix_regex
         + DOUBLE_BACKSLASH
         + 's*", ""), "'
@@ -249,6 +266,13 @@ def pantone_expression(field: str, prefix: str, suffix: str) -> str:
         + suffix.upper()
         + '"'
     )
+
+
+def pantone_output_suffix(clause: ColorClause) -> str:
+    match = re.search(r"\+\s*space\s*\+\s*([A-Za-z0-9]+)\s*$", clean_text(clause.output_name_text))
+    if match:
+        return match.group(1).upper()
+    return book_suffix(clause.output_book_text) or clause.suffix or "C"
 
 
 def cmyk_expression(field: str) -> str:
@@ -267,7 +291,7 @@ def result_expression(clause: ColorClause, slot: int) -> str:
     if kind == "cmyk_map":
         return cmyk_expression(field)
     if kind == "pantone_extract":
-        return pantone_expression(field, clause.prefix or "P", clause.suffix or book_suffix(clause.output_book_text) or "C")
+        return pantone_expression(field, clause.prefix or "P", pantone_output_suffix(clause))
     if kind == "uppercase_source":
         return "FEEL:upper case(" + field_value_expr(field) + ")"
     return feel_string(clean_text(clause.output_name_text).upper())
@@ -288,7 +312,10 @@ def condition_summary(clause: ColorClause) -> str:
     if clause.mode == "contains":
         return "contains " + "/".join(clause.values)
     if clause.mode == "prefix_suffix":
-        return "starts with " + clause.prefix + " ends with " + clause.suffix
+        summary = "starts with " + clause.prefix + " ends with " + clause.suffix
+        if clause.exclusions:
+            summary += " excluding " + "/".join(clause.exclusions)
+        return summary
     return clean_text(clause.color_input or clause.ink_input or clause.spot_input)
 
 
@@ -300,7 +327,7 @@ def human_output_name(clause: ColorClause, slot: int) -> str:
     if kind == "cmyk_map":
         return "assign CYAN if C, MAGENTA if M, YELLOW if Y, BLACK if K"
     if kind == "pantone_extract":
-        suffix = clause.suffix or book_suffix(clause.output_book_text) or "C"
+        suffix = pantone_output_suffix(clause)
         return "P + space + middle content extracted from " + field + " + space + " + suffix
     if kind == "uppercase_source":
         return field + " (uppercase)"
@@ -367,7 +394,8 @@ def build_color_rule(clauses: List[ColorClause], options: dict, stamp: datetime,
 
     rows = []
     rule_rows = []
-    usable = [clause for clause in clauses if clause.actionable]
+    actionable = [clause for clause in clauses if clause.actionable]
+    usable = [clause for clause in actionable if clause.mode != "catchall"] + [clause for clause in actionable if clause.mode == "catchall"]
     for idx, clause in enumerate(usable, 1):
         results = {
             name_id: result_expression(clause, slot),
@@ -451,7 +479,7 @@ def convert_color_workbook(file_bytes: bytes, raw_options: Optional[dict] = None
         "ruleCount": len(rules),
         "inputRows": len(input_rows),
         "actionableClauses": len(actionable),
-        "skippedRows": 0,
+        "skippedRows": sum(1 for clause in clauses if not clause.actionable),
         "warningCount": len(warnings),
         "warnings": warnings,
         "rows": input_rows,

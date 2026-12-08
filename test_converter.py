@@ -4,6 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
+from openpyxl import Workbook
+
 from app import app
 from color_converter import convert_color_workbook
 from converter import convert_workbook
@@ -433,6 +435,207 @@ class ExportConfigApiTests(unittest.TestCase):
         self.assertIn('id="passwordResetPanel"', html)
         self.assertIn("consumeRecoveryToken", javascript)
         self.assertIn("updatePasswordFromRecovery", javascript)
+
+
+COLOR_HEADERS = ["Input : Color01", "Input : Ink 1", "Input : Spot Color 1", "OUTPUT : colorName1", "OUTPUT : colorBook1"]
+SAP_HEADERS = ["INPUT: Site ID", "OUTPUT (SAP Task 1)", "OUTPUT (SAP Billable Material1)"]
+
+
+def workbook_bytes(rows):
+    wb = Workbook()
+    ws = wb.active
+    for row in rows:
+        ws.append(row)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def with_declared_dimension(data, ref):
+    import re
+    import zipfile
+
+    source = zipfile.ZipFile(io.BytesIO(data))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as target:
+        for item in source.infolist():
+            content = source.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                content = re.sub(rb'<dimension ref="[^"]*"', b'<dimension ref="' + ref.encode() + b'"', content)
+            target.writestr(item, content)
+    return buffer.getvalue()
+
+
+def color01_rows(rows):
+    _, preview = convert_color_workbook(workbook_bytes([COLOR_HEADERS] + rows), {}, color_count=1)
+    return preview, preview["firstRulePreview"]["actions"][0]["config"]["decisionTable"]["rows"]
+
+
+class ColorReviewFixTests(unittest.TestCase):
+    def test_missing_operand_is_skipped_instead_of_wildcard(self):
+        preview, rows = color01_rows(
+            [
+                ["contains", "any value", "any value", "CYAN", "PROCESS"],
+                ["equals MAGENTA", "any value", "any value", "MAGENTA", "PROCESS"],
+            ]
+        )
+        self.assertEqual(preview["skippedRows"], 1)
+        self.assertEqual(preview["warningCount"], 1)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("MAGENTA", rows[0]["conditions"]["in_color01"])
+
+    def test_catchall_is_emitted_after_specific_rows(self):
+        _, rows = color01_rows(
+            [
+                ["any other value (evaluate last)", "any other value (evaluate last)", "any other value (evaluate last)", "null", "null"],
+                ["equals CYAN", "any value", "any value", "CYAN", "PROCESS"],
+                ["equals MAGENTA", "any value", "any value", "MAGENTA", "PROCESS"],
+            ]
+        )
+        self.assertIn("CYAN", rows[0]["conditions"]["in_color01"])
+        self.assertIn("MAGENTA", rows[1]["conditions"]["in_color01"])
+        self.assertEqual(rows[2]["conditions"]["in_color01"], "-")
+        self.assertEqual(rows[2]["results"]["out_color_name1"], "FEEL:null")
+
+    def test_pantone_extraction_trims_input(self):
+        _, rows = color01_rows(
+            [["starts with P and ends with C", "any value", "any value", "P + space + middle content extracted from Color01 + space + C", "EXAMPLE C"]]
+        )
+        expression = rows[0]["results"]["out_color_name1"]
+        self.assertIn('upper case(replace(', expression)
+        self.assertIn('"^\\\\s+|\\\\s+$", ""))', expression)
+
+    def test_prefix_without_exclusions_has_no_implicit_exclusions(self):
+        _, rows = color01_rows([["starts with P and ends with C", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]])
+        condition = rows[0]["conditions"]["in_color01"]
+        self.assertNotIn("PANTONE", condition)
+        self.assertNotIn("PMS", condition)
+
+    def test_explicit_exclusions_are_compiled(self):
+        _, rows = color01_rows(
+            [["starts with P (excluding PANTONE and PMS) and ends with C", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]]
+        )
+        condition = rows[0]["conditions"]["in_color01"]
+        self.assertIn('not(matches(upper case(replace(?, "^\\\\s+|\\\\s+$", "")), "^PANTONE.*"))', condition)
+        self.assertIn('"^PMS.*"', condition)
+
+    def test_spaced_exclusions_are_removed_from_prefix(self):
+        _, rows = color01_rows(
+            [["starts with P ( excluding PANTONE ) and ends with C", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]]
+        )
+        condition = rows[0]["conditions"]["in_color01"]
+        self.assertIn('"^P.*C$"', condition)
+        self.assertIn('"^PANTONE.*"', condition)
+
+    def test_multi_character_suffix_is_preserved(self):
+        _, rows = color01_rows([["starts with P and ends with 2X", "any value", "any value", "Color01 (uppercase)", "EXAMPLE"]])
+        self.assertIn('"^P.*2X$"', rows[0]["conditions"]["in_color01"])
+
+    def test_book_suffix_keeps_compatible_explicit_suffix(self):
+        preview, rows = color01_rows([["starts with P and ends with 2C", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]])
+        self.assertEqual(preview["warningCount"], 0)
+        self.assertIn('"^P.*2C$"', rows[0]["conditions"]["in_color01"])
+
+    def test_book_suffix_overrides_conflicting_suffix(self):
+        preview, rows = color01_rows([["starts with P and ends with U", "any value", "any value", "Color01 (uppercase)", "EXAMPLE C"]])
+        self.assertEqual(preview["warningCount"], 1)
+        self.assertIn('"^P.*C$"', rows[0]["conditions"]["in_color01"])
+
+    def test_pantone_extraction_uses_output_suffix(self):
+        _, rows = color01_rows(
+            [["starts with P and ends with 2C", "any value", "any value", "P + space + middle content extracted from Color01 + space + C", "EXAMPLE C"]]
+        )
+        self.assertIn('"^P.*2C$"', rows[0]["conditions"]["in_color01"])
+        expression = rows[0]["results"]["out_color_name1"]
+        self.assertTrue(expression.endswith('"\\\\s*C$", "") + " C"'), expression)
+
+    def test_sparse_workbook_is_rejected(self):
+        wb = Workbook()
+        ws = wb.active
+        ws.append(COLOR_HEADERS)
+        ws.cell(1000000, 1).value = "equals CYAN"
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        with self.assertRaises(ValueError):
+            convert_color_workbook(buffer.getvalue(), {}, color_count=1)
+
+
+    def test_understated_dimension_still_reads_all_rows(self):
+        rows = [COLOR_HEADERS] + [["equals " + name, "any value", "any value", name, "PROCESS"] for name in ("CYAN", "MAGENTA", "YELLOW")]
+        _, preview = convert_color_workbook(with_declared_dimension(workbook_bytes(rows), "A1:E2"), {}, color_count=1)
+        self.assertEqual(preview["inputRows"], 3)
+
+
+class SapTasksReviewFixTests(unittest.TestCase):
+    def sap_rows(self, rows):
+        _, preview = convert_sap_tasks_workbook(workbook_bytes([SAP_HEADERS] + rows), {})
+        return preview["firstRulePreview"]["actions"][0]["config"]["decisionTable"]["rows"]
+
+    def test_combined_empty_or_exists_keeps_both_states(self):
+        rows = self.sap_rows([["empty or exists", "Prep", "10001"], ["any other value", "Review", "10002"]])
+        conditions = [row["conditions"]["in_site_id"] for row in rows]
+        self.assertEqual(conditions[0], "FEEL:? = null")
+        self.assertEqual(conditions[1], 'FEEL:? != null and not(matches(?, "^\\\\s*$"))')
+        self.assertEqual(conditions[2], "-")
+        self.assertEqual(rows[0]["results"]["out_sap_task_1"], 'FEEL:"Prep"')
+
+    def test_negated_state_is_not_emitted(self):
+        rows = self.sap_rows([["EXISTS (not empty)", "Prep", "10001"], ["any other value", "Review", "10002"]])
+        conditions = [row["conditions"]["in_site_id"] for row in rows]
+        self.assertEqual(conditions, ['FEEL:? != null and not(matches(?, "^\\\\s*$"))', "-"])
+
+    def test_negation_words_are_recognized(self):
+        from sap_tasks_converter import states_for_condition
+
+        self.assertEqual(states_for_condition("exists and is not blank"), ["exists"])
+        self.assertEqual(states_for_condition("exists and isn't empty"), ["exists"])
+        self.assertEqual(states_for_condition("non-empty"), [])
+        self.assertEqual(states_for_condition("Site No. exists"), ["exists"])
+        self.assertEqual(states_for_condition("exists and isn\u2019t blank"), ["exists"])
+        self.assertEqual(states_for_condition("Site T exists"), ["exists"])
+        self.assertEqual(states_for_condition("Site T exists and isn't empty"), ["exists"])
+        self.assertEqual(states_for_condition("empty, blank or whitespace"), ["null", "blank", "whitespace"])
+
+    def test_values_without_output_header_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Row 2 has a value in column 5"):
+            self.sap_rows([["EXISTS", "Prep", "10001", None, "Unlabeled Task"]])
+
+    def test_falsy_values_without_output_header_are_rejected(self):
+        for value in (0, False):
+            with self.assertRaisesRegex(ValueError, "Row 2 has a value in column 4"):
+                self.sap_rows([["EXISTS", "Prep", "10001", value]])
+
+    def test_empty_trailing_header_cells_are_ignored(self):
+        wb = Workbook()
+        ws = wb.active
+        for row in [SAP_HEADERS, ["EXISTS", "Prep", "10001"], ["any other value", "Review", "10002"]]:
+            ws.append(row)
+        ws.cell(1, 10).number_format = "0.00"
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        _, preview = convert_sap_tasks_workbook(buffer.getvalue(), {})
+        self.assertEqual(preview["inputRows"], 2)
+
+    def test_understated_dimension_still_reads_all_rows(self):
+        rows = [SAP_HEADERS, ["EXISTS", "Prep", "10001"], ["empty", "Hold", "10003"], ["any other value", "Review", "10002"]]
+        _, preview = convert_sap_tasks_workbook(with_declared_dimension(workbook_bytes(rows), "A1:B2"), {})
+        self.assertEqual(preview["inputRows"], 3)
+
+    def test_catchall_is_emitted_last(self):
+        rows = self.sap_rows([["any other value (PROCESS LAST)", "Review", "10002"], ["EXISTS", "Prep", "10001"]])
+        self.assertEqual(rows[0]["results"]["out_sap_task_1"], 'FEEL:"Prep"')
+        self.assertEqual(rows[-1]["conditions"]["in_site_id"], "-")
+        self.assertEqual(rows[-1]["results"]["out_sap_task_1"], 'FEEL:"Review"')
+
+    def test_wide_sparse_workbook_is_rejected(self):
+        wb = Workbook()
+        ws = wb.active
+        ws.append(SAP_HEADERS)
+        ws.cell(2, 16000).value = "x"
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        with self.assertRaises(ValueError):
+            convert_sap_tasks_workbook(buffer.getvalue(), {})
 
 
 if __name__ == "__main__":
