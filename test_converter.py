@@ -589,11 +589,19 @@ class SapTasksReviewFixTests(unittest.TestCase):
         self.assertEqual(states_for_condition("exists and isn't empty"), ["exists"])
         self.assertEqual(states_for_condition("non-empty"), [])
         self.assertEqual(states_for_condition("Site No. exists"), ["exists"])
+        self.assertEqual(states_for_condition("exists and isn\u2019t blank"), ["exists"])
+        self.assertEqual(states_for_condition("Site T exists"), ["exists"])
+        self.assertEqual(states_for_condition("Site T exists and isn't empty"), ["exists"])
         self.assertEqual(states_for_condition("empty, blank or whitespace"), ["null", "blank", "whitespace"])
 
     def test_values_without_output_header_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "Row 2 has a value in column 5"):
             self.sap_rows([["EXISTS", "Prep", "10001", None, "Unlabeled Task"]])
+
+    def test_falsy_values_without_output_header_are_rejected(self):
+        for value in (0, False):
+            with self.assertRaisesRegex(ValueError, "Row 2 has a value in column 4"):
+                self.sap_rows([["EXISTS", "Prep", "10001", value]])
 
     def test_empty_trailing_header_cells_are_ignored(self):
         wb = Workbook()

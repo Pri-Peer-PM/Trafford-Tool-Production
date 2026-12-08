@@ -21,7 +21,7 @@ from converter import (
     whitespace_condition,
 )
 
-NEGATIONS = {"not", "non", "t"}
+NEGATIONS = {"not", "non"}
 
 
 @dataclass
@@ -57,7 +57,7 @@ def parse_output_header(value: str) -> str:
 
 def states_for_condition(text: str) -> List[str]:
     value = clean_text(text).lower()
-    compact = re.sub(r"[^a-z]+", " ", value)
+    compact = re.sub(r"[^a-z]+", " ", re.sub(r"n['\u2019]t\b", " not", value))
     if value.startswith("any other value") or value.startswith("any value"):
         return ["catchall"]
     tokens = compact.split()
@@ -81,7 +81,7 @@ def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[Sa
     wb = load_workbook(io.BytesIO(file_bytes), data_only=True)
     ws = wb[wb.sheetnames[0]]
     check_sheet_bounds(ws, MAX_SHEET_COLUMNS)
-    headers = [clean_text(ws.cell(1, col).value) for col in range(1, ws.max_column + 1)]
+    headers = [norm_space(ws.cell(1, col).value) for col in range(1, ws.max_column + 1)]
     while headers and not headers[-1]:
         headers.pop()
     column_count = len(headers)
@@ -95,7 +95,7 @@ def parse_sap_tasks_workbook(file_bytes: bytes) -> Tuple[str, List[str], List[Sa
     warnings: List[str] = []
 
     for row_idx in range(2, ws.max_row + 1):
-        unlabeled = [col for col in range(column_count + 1, ws.max_column + 1) if clean_text(ws.cell(row_idx, col).value)]
+        unlabeled = [col for col in range(column_count + 1, ws.max_column + 1) if norm_space(ws.cell(row_idx, col).value)]
         if unlabeled:
             raise ValueError(
                 "Row " + str(row_idx) + " has a value in column " + str(unlabeled[0]) + ", which has no 'OUTPUT (...)' header."
