@@ -13,7 +13,7 @@ const userTableBody = document.getElementById('userTableBody');
 const currentUserSummary = document.getElementById('currentUserSummary');
 let config = null;
 
-function setStatus(element, text, type = '') {
+function setAdminStatus(element, text, type = '') {
   element.textContent = text;
   element.className = 'auth-status ' + type;
 }
@@ -167,17 +167,17 @@ async function loadUsers() {
   try {
     const result = await apiRequest('/api/admin/export-config-users');
     renderUsers(result.users || []);
-    setStatus(adminAuthStatus, 'Signed in as an admin.', 'success');
+    setAdminStatus(adminAuthStatus, 'Signed in as an admin.', 'success');
   } catch (error) {
     emptyUsers('Unable to load users.');
-    setStatus(adminAuthStatus, error.message, 'error');
+    setAdminStatus(adminAuthStatus, error.message, 'error');
   }
   await currentUserPromise;
 }
 
 async function requestAdminPasswordReset() {
   const email = adminEmail.value.trim();
-  if (!email) { setStatus(adminAuthStatus, 'Enter the admin email first.', 'error'); return; }
+  if (!email) { setAdminStatus(adminAuthStatus, 'Enter the admin email first.', 'error'); return; }
   adminResetPasswordButton.disabled = true;
   try {
     const cfg = await browserConfig();
@@ -191,9 +191,9 @@ async function requestAdminPasswordReset() {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.error_description || result.msg || result.message || 'Password reset request failed');
     }
-    setStatus(adminAuthStatus, 'If the account exists, a password reset email has been sent.', 'success');
+    setAdminStatus(adminAuthStatus, 'If the account exists, a password reset email has been sent.', 'success');
   } catch (error) {
-    setStatus(adminAuthStatus, error.message, 'error');
+    setAdminStatus(adminAuthStatus, error.message, 'error');
   } finally {
     adminResetPasswordButton.disabled = false;
   }
@@ -201,7 +201,7 @@ async function requestAdminPasswordReset() {
 
 async function signIn() {
   if (!adminEmail.value.trim() || !adminPassword.value) {
-    setStatus(adminAuthStatus, 'Enter the admin email and password.', 'error');
+    setAdminStatus(adminAuthStatus, 'Enter the admin email and password.', 'error');
     return;
   }
   try {
@@ -211,7 +211,7 @@ async function signIn() {
     updateUi();
     await loadUsers();
   } catch (error) {
-    setStatus(adminAuthStatus, error.message, 'error');
+    setAdminStatus(adminAuthStatus, error.message, 'error');
   }
 }
 async function signOut() {
@@ -222,11 +222,11 @@ async function signOut() {
   currentUserSummary.textContent = 'Not signed in';
   currentUserSummary.className = 'current-user-summary';
   updateUi();
-  setStatus(adminAuthStatus, 'Signed out.', 'success');
+  setAdminStatus(adminAuthStatus, 'Signed out.', 'success');
 }
 async function createUser() {
   const email = newUserEmail.value.trim();
-  if (!email) { setStatus(userActionStatus, 'Enter an email address.', 'error'); return; }
+  if (!email) { setAdminStatus(userActionStatus, 'Enter an email address.', 'error'); return; }
   createUserButton.disabled = true;
   try {
     await apiRequest('/api/admin/export-config-users', {
@@ -235,26 +235,26 @@ async function createUser() {
       body: JSON.stringify({ email, role: newUserRole.value })
     });
     newUserEmail.value = '';
-    setStatus(userActionStatus, 'User created.', 'success');
+    setAdminStatus(userActionStatus, 'User created.', 'success');
     await loadUsers();
   } catch (error) {
-    setStatus(userActionStatus, error.message, 'error');
+    setAdminStatus(userActionStatus, error.message, 'error');
   } finally {
     createUserButton.disabled = false;
   }
 }
 async function updateUser(oldEmail, newEmail, role) {
-  if (!newEmail.trim()) { setStatus(userActionStatus, 'Enter a replacement email address.', 'error'); return; }
+  if (!newEmail.trim()) { setAdminStatus(userActionStatus, 'Enter a replacement email address.', 'error'); return; }
   try {
     await apiRequest('/api/admin/export-config-users', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ old_email: oldEmail, new_email: newEmail.trim(), role })
     });
-    setStatus(userActionStatus, 'User updated.', 'success');
+    setAdminStatus(userActionStatus, 'User updated.', 'success');
     await loadUsers();
   } catch (error) {
-    setStatus(userActionStatus, error.message, 'error');
+    setAdminStatus(userActionStatus, error.message, 'error');
   }
 }
 async function sendUserPasswordReset(email) {
@@ -270,9 +270,9 @@ async function sendUserPasswordReset(email) {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.error_description || result.msg || result.message || 'Password update email failed');
     }
-    setStatus(userActionStatus, 'Password update email sent to ' + email + '.', 'success');
+    setAdminStatus(userActionStatus, 'Password update email sent to ' + email + '.', 'success');
   } catch (error) {
-    setStatus(userActionStatus, error.message, 'error');
+    setAdminStatus(userActionStatus, error.message, 'error');
   }
 }
 
@@ -284,10 +284,10 @@ async function deleteUser(email) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email })
     });
-    setStatus(userActionStatus, 'User deleted.', 'success');
+    setAdminStatus(userActionStatus, 'User deleted.', 'success');
     await loadUsers();
   } catch (error) {
-    setStatus(userActionStatus, error.message, 'error');
+    setAdminStatus(userActionStatus, error.message, 'error');
   }
 }
 
